@@ -1,11 +1,20 @@
 package edu.ytu.obs.service;
 
+import edu.ytu.obs.exception.EnrollmentException;
+import edu.ytu.obs.exception.QuotaExceededException;
+import edu.ytu.obs.exception.SectionNotFoundException;
 import edu.ytu.obs.model.Enrollment;
+import edu.ytu.obs.model.EnrollmentStatus;
 import edu.ytu.obs.model.Section;
 import edu.ytu.obs.model.Student;
 import edu.ytu.obs.persistence.DataStore;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML service stub generated
+import java.time.LocalDateTime;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
+
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented deadlock-free hierarchical locking (Student -> Section.lock -> DataStore.enrollments) and unsynchronized simulation path
 public class EnrollmentManager {
     private final DataStore dataStore;
     private final PrerequisiteChecker prerequisiteChecker;
@@ -14,20 +23,153 @@ public class EnrollmentManager {
     public EnrollmentManager(DataStore dataStore,
                              PrerequisiteChecker prerequisiteChecker,
                              TimetableConflictChecker conflictChecker) {
-        this.dataStore = dataStore;
-        this.prerequisiteChecker = prerequisiteChecker;
-        this.conflictChecker = conflictChecker;
+        this.dataStore = Objects.requireNonNull(dataStore, "dataStore cannot be null");
+        this.prerequisiteChecker = Objects.requireNonNull(prerequisiteChecker, "prerequisiteChecker cannot be null");
+        this.conflictChecker = Objects.requireNonNull(conflictChecker, "conflictChecker cannot be null");
     }
 
+    /**
+     * Thread-safe enrollment using strict hierarchical lock ordering:
+     * Level 1: Student monitor -> Level 2: Section ReentrantLock -> Level 3: DataStore.enrollments monitor.
+     * Because locks are always acquired in this fixed order across disjoint types, circular wait is impossible.
+     */
     public Enrollment enroll(Student student, Section section) {
-        throw new UnsupportedOperationException("TODO (Kisi 1): Thread-safe enrollment with per-section lock");
+        Objects.requireNonNull(student, "student cannot be null");
+        if (section == null) {
+            throw new SectionNotFoundException("Section cannot be null");
+        }
+        verifySectionExists(section);
+
+        synchronized (student) {
+            ReentrantLock sectionLock = section.getLock();
+            sectionLock.lock();
+            try {
+                verifySectionExists(section);
+                prerequisiteChecker.checkEligibility(student, section);
+
+                if (conflictChecker.hasStudentConflict(student, section)) {
+                    throw new EnrollmentException(
+                            "Timetable conflict detected for section: " + section.getSectionId());
+                }
+
+                if (section.isFull()) {
+                    throw new QuotaExceededException(
+                            "Section " + section.getSectionId() + " is full (quota: " + section.getQuota() + ")");
+                }
+
+                section.setEnrolledCount(section.getEnrolledCount() + 1);
+                Enrollment enrollment = new Enrollment(
+                        UUID.randomUUID().toString(),
+                        student,
+                        section,
+                        LocalDateTime.now(),
+                        EnrollmentStatus.ACTIVE
+                );
+
+                student.getCurrentEnrollments().add(enrollment);
+                synchronized (dataStore.getEnrollments()) {
+                    dataStore.getEnrollments().add(enrollment);
+                }
+                return enrollment;
+            } finally {
+                sectionLock.unlock();
+            }
+        }
     }
 
+    /**
+     * Deliberately unsynchronized enrollment path for Scenario 1 simulation when synchronization is disabled.
+     * Omits Student and Section locks so concurrent check-then-act and read-modify-write race conditions
+     * (over-enrollment beyond quota and lost updates on enrolledCount) become observable.
+     */
     public Enrollment enrollUnsynchronized(Student student, Section section) {
-        throw new UnsupportedOperationException("TODO (Kisi 1): Unsynchronized enrollment for Scenario 1 simulation");
+        Objects.requireNonNull(student, "student cannot be null");
+        if (section == null) {
+            throw new SectionNotFoundException("Section cannot be null");
+        }
+        verifySectionExists(section);
+
+        prerequisiteChecker.checkEligibility(student, section);
+        if (conflictChecker.hasStudentConflict(student, section)) {
+            throw new EnrollmentException(
+                    "Timetable conflict detected for section: " + section.getSectionId());
+        }
+
+        // Unsynchronized check-then-act on quota
+        if (section.isFull()) {
+            throw new QuotaExceededException(
+                    "Section " + section.getSectionId() + " is full (quota: " + section.getQuota() + ")");
+        }
+
+        // Yield between quota check and non-atomic count update so concurrent threads interleave predictably
+        Thread.yield();
+        int currentCount = section.getEnrolledCount();
+        Enrollment enrollment = new Enrollment(
+                UUID.randomUUID().toString(),
+                student,
+                section,
+                LocalDateTime.now(),
+                EnrollmentStatus.ACTIVE
+        );
+        Thread.yield();
+        section.setEnrolledCount(currentCount + 1);
+
+        synchronized (student) {
+            student.getCurrentEnrollments().add(enrollment);
+        }
+        synchronized (dataStore.getEnrollments()) {
+            dataStore.getEnrollments().add(enrollment);
+        }
+        return enrollment;
     }
 
+    /**
+     * Thread-safe drop using the same hierarchical lock ordering (Student -> Section.lock -> DataStore.enrollments).
+     * Marks the active enrollment as DROPPED and decrements enrolledCount.
+     */
     public void drop(Student student, Section section) {
-        throw new UnsupportedOperationException("TODO (Kisi 1): Drop enrollment and decrement count");
+        Objects.requireNonNull(student, "student cannot be null");
+        if (section == null) {
+            throw new SectionNotFoundException("Section cannot be null");
+        }
+        verifySectionExists(section);
+
+        synchronized (student) {
+            ReentrantLock sectionLock = section.getLock();
+            sectionLock.lock();
+            try {
+                Enrollment activeEnrollment = findActiveEnrollment(student, section);
+                if (activeEnrollment == null) {
+                    throw new EnrollmentException(
+                            "Student " + student.getStudentId()
+                                    + " has no active enrollment in section " + section.getSectionId());
+                }
+
+                synchronized (dataStore.getEnrollments()) {
+                    activeEnrollment.setStatus(EnrollmentStatus.DROPPED);
+                }
+                section.setEnrolledCount(Math.max(0, section.getEnrolledCount() - 1));
+            } finally {
+                sectionLock.unlock();
+            }
+        }
+    }
+
+    private void verifySectionExists(Section section) {
+        if (!dataStore.getSections().contains(section)) {
+            throw new SectionNotFoundException(
+                    "Section does not exist in DataStore: " + section.getSectionId());
+        }
+    }
+
+    private Enrollment findActiveEnrollment(Student student, Section section) {
+        for (Enrollment enrollment : student.getCurrentEnrollments()) {
+            if (enrollment != null
+                    && enrollment.getStatus() == EnrollmentStatus.ACTIVE
+                    && section.equals(enrollment.getSection())) {
+                return enrollment;
+            }
+        }
+        return null;
     }
 }

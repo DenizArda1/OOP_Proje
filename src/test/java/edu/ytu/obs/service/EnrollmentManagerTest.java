@@ -1,0 +1,171 @@
+package edu.ytu.obs.service;
+
+import edu.ytu.obs.exception.EnrollmentException;
+import edu.ytu.obs.exception.QuotaExceededException;
+import edu.ytu.obs.exception.SectionNotFoundException;
+import edu.ytu.obs.model.Course;
+import edu.ytu.obs.model.Enrollment;
+import edu.ytu.obs.model.EnrollmentStatus;
+import edu.ytu.obs.model.Section;
+import edu.ytu.obs.model.Semester;
+import edu.ytu.obs.model.Student;
+import edu.ytu.obs.persistence.DataStore;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented 5 human-selected unit & concurrency tests for EnrollmentManager
+class EnrollmentManagerTest {
+
+    private DataStore dataStore;
+    private EnrollmentManager enrollmentManager;
+    private Semester openSemester;
+    private Course sampleCourse;
+
+    @BeforeEach
+    void setUp() {
+        dataStore = new DataStore();
+        PrerequisiteChecker prerequisiteChecker = new PrerequisiteChecker();
+        TimetableConflictChecker noConflictStub = new TimetableConflictChecker() {
+            @Override
+            public boolean hasStudentConflict(Student student, Section candidate) {
+                return false;
+            }
+        };
+
+        enrollmentManager = new EnrollmentManager(dataStore, prerequisiteChecker, noConflictStub);
+        openSemester = new Semester(
+                "2026-2027 Fall",
+                LocalDate.now().minusDays(3),
+                LocalDate.now().plusDays(10)
+        );
+        sampleCourse = new Course("BLM2012", "Object Oriented Programming", 4, 2);
+        dataStore.getSemesters().add(openSemester);
+        dataStore.getCourses().add(sampleCourse);
+    }
+
+    @Test
+    void drop_98StudentsInQuota100SectionOneDrops_decreasesCountTo97AndMarksDropped() {
+        // 1a) Quota 100 section with 98 enrolled students -> 1 student drops -> count becomes 97 and status DROPPED
+        Section section = new Section("BLM2012-1", sampleCourse, openSemester, "Dr. Yildiz", 100);
+        dataStore.getSections().add(section);
+
+        List<Student> students = createStudents(98);
+        Enrollment firstEnrollment = null;
+        for (int i = 0; i < students.size(); i++) {
+            Enrollment e = enrollmentManager.enroll(students.get(i), section);
+            if (i == 0) {
+                firstEnrollment = e;
+            }
+        }
+        assertEquals(98, section.getEnrolledCount());
+
+        enrollmentManager.drop(students.get(0), section);
+
+        assertEquals(97, section.getEnrolledCount());
+        assertEquals(EnrollmentStatus.DROPPED, firstEnrollment.getStatus());
+    }
+
+    @Test
+    void drop_studentNotEnrolledInSection_throwsEnrollmentException() {
+        // 1b) Attempting to drop a section with no active enrollment throws EnrollmentException
+        Section section = new Section("BLM2012-1", sampleCourse, openSemester, "Dr. Yildiz", 100);
+        dataStore.getSections().add(section);
+        Student unenrolledStudent = new Student("22019999", "Burak", "Yilmaz", "1234", 2);
+
+        assertThrows(EnrollmentException.class,
+                () -> enrollmentManager.drop(unenrolledStudent, section));
+    }
+
+    @Test
+    void enroll_fullSectionWithQuota120_throwsQuotaExceededException() {
+        // 2) Quota 120 section filled to 120 -> 121st student receives QuotaExceededException
+        Section section = new Section("BLM2012-2", sampleCourse, openSemester, "Dr. Demir", 120);
+        dataStore.getSections().add(section);
+
+        List<Student> students = createStudents(121);
+        for (int i = 0; i < 120; i++) {
+            enrollmentManager.enroll(students.get(i), section);
+        }
+        assertEquals(120, section.getEnrolledCount());
+
+        assertThrows(QuotaExceededException.class,
+                () -> enrollmentManager.enroll(students.get(120), section));
+        assertEquals(120, section.getEnrolledCount());
+    }
+
+    @Test
+    void enroll_nonExistentSection_throwsSectionNotFoundException() {
+        // 3) Section not registered in DataStore throws SectionNotFoundException
+        Section unregisteredSection = new Section("GHOST-99", sampleCourse, openSemester, "Unknown", 30);
+        Student student = new Student("22011001", "Deniz", "Sanal", "1234", 2);
+
+        assertThrows(SectionNotFoundException.class,
+                () -> enrollmentManager.enroll(student, unregisteredSection));
+    }
+
+    @Test
+    void enroll_concurrent200StudentsIntoQuota60Section_enrollsExactly60() throws InterruptedException {
+        // 4) 200 student threads simultaneously try to enroll into a 60-quota section
+        Section section = new Section("BLM2012-SIM", sampleCourse, openSemester, "Dr. Arslan", 60);
+        dataStore.getSections().add(section);
+
+        int threadCount = 200;
+        List<Student> students = createStudents(threadCount);
+        CountDownLatch readyLatch = new CountDownLatch(threadCount);
+        CountDownLatch startGate = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threadCount);
+
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger quotaRejectedCount = new AtomicInteger(0);
+        AtomicInteger unexpectedErrors = new AtomicInteger(0);
+
+        for (Student student : students) {
+            Thread thread = new Thread(() -> {
+                readyLatch.countDown();
+                try {
+                    startGate.await();
+                    enrollmentManager.enroll(student, section);
+                    successCount.incrementAndGet();
+                } catch (QuotaExceededException ex) {
+                    quotaRejectedCount.incrementAndGet();
+                } catch (Throwable t) {
+                    unexpectedErrors.incrementAndGet();
+                } finally {
+                    doneLatch.countDown();
+                }
+            });
+            thread.start();
+        }
+
+        readyLatch.await(5, TimeUnit.SECONDS);
+        startGate.countDown(); // Release all 200 threads simultaneously
+        assertTrue(doneLatch.await(10, TimeUnit.SECONDS), "All 200 enrollment threads must finish without deadlock");
+
+        assertEquals(0, unexpectedErrors.get());
+        assertEquals(60, successCount.get());
+        assertEquals(140, quotaRejectedCount.get());
+        assertEquals(60, section.getEnrolledCount());
+        assertEquals(60, dataStore.getEnrollments().size());
+    }
+
+    private List<Student> createStudents(int count) {
+        List<Student> list = new ArrayList<>(count);
+        for (int i = 1; i <= count; i++) {
+            Student s = new Student(String.format("2201%04d", i), "Student" + i, "Lastname" + i, "pass", 2);
+            dataStore.getStudents().add(s);
+            list.add(s);
+        }
+        return list;
+    }
+}
