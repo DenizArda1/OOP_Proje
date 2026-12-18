@@ -1,15 +1,49 @@
 package edu.ytu.obs.service;
 
+import edu.ytu.obs.model.Course;
+import edu.ytu.obs.model.LetterGrade;
 import edu.ytu.obs.model.Transcript;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML service stub generated
+import java.util.Map;
+import java.util.Objects;
+
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented GPA and unique-course credit calculation using latest grade on repeats
 public class GpaCalculator {
 
+    /**
+     * Computes weighted GPA across distinct courses in the transcript, using only the latest grade for repeated courses.
+     * Returns 0.0 for an empty transcript.
+     */
     public double calculateGpa(Transcript transcript) {
-        throw new UnsupportedOperationException("TODO (Kisi 1): Compute weighted GPA using latest grade for repeats");
+        Objects.requireNonNull(transcript, "transcript cannot be null");
+        Map<Course, LetterGrade> latestGrades = transcript.getLatestGradesByCourse();
+        if (latestGrades.isEmpty()) {
+            return 0.0;
+        }
+
+        double totalWeightedPoints = 0.0;
+        int totalCredits = 0;
+
+        for (Map.Entry<Course, LetterGrade> entry : latestGrades.entrySet()) {
+            Course course = entry.getKey();
+            LetterGrade grade = entry.getValue();
+            int credits = course.getCredits();
+            totalWeightedPoints += credits * grade.getCoefficient();
+            totalCredits += credits;
+        }
+
+        return totalCredits == 0 ? 0.0 : totalWeightedPoints / totalCredits;
     }
 
+    /**
+     * Computes total credits of all distinct courses in the transcript (counting repeated courses once, including FF).
+     */
     public int calculateTotalCredits(Transcript transcript) {
-        throw new UnsupportedOperationException("TODO (Kisi 1): Compute total credits");
+        Objects.requireNonNull(transcript, "transcript cannot be null");
+        int totalCredits = 0;
+        for (Course course : transcript.getLatestGradesByCourse().keySet()) {
+            totalCredits += course.getCredits();
+        }
+        return totalCredits;
     }
 }

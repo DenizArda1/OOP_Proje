@@ -1,6 +1,6 @@
 package edu.ytu.obs.model;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML enum scaffolding generated
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Set passing threshold to DC and above (>= 1.5)
 public enum LetterGrade {
     AA(4.0),
     BA(3.5),
@@ -22,7 +22,10 @@ public enum LetterGrade {
         return coefficient;
     }
 
+    /**
+     * Returns true if the grade is considered passing (DC and above).
+     */
     public boolean isPassing() {
-        throw new UnsupportedOperationException("TODO (Kisi 1): Define passing grade threshold");
+        return this.coefficient >= DC.coefficient;
     }
 }
