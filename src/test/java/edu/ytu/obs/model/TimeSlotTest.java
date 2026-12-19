@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 18.12.2026 — No corrections after review; wrote the TimeSlot tests for the cases selected by Berrak Başak: overlap (1 hour, partial, identical, contained), back-to-back, different day, symmetry, start-before-end validation, and equals/hashCode
+// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 18.12.2026 — Wrote the TimeSlot tests for the cases selected by Berrak Başak: overlap (1 hour, partial, identical, contained), back-to-back, different day, symmetry, start-before-end validation, and equals/hashCode
 class TimeSlotTest {
 
     private static TimeSlot slot(DayOfWeek day, String start, String end) {

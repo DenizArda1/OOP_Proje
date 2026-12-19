@@ -7,13 +7,13 @@ import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
-// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: added a non-negative check to setEnrolledCount() (no upper bound, so the unsynchronized simulation can still exceed the quota) as requested by Berrak Başak; added non-null course/semester checks, quota validation (not negative or below enrolledCount), null-safe copying setTimeSlots(), read-only getTimeSlots() and addTimeSlot(); enrolledCount/isFull() locking intentionally left unchanged
-// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Applied Berrak Başak's locking decisions: setQuota/setClassroom/setTimeSlots/addTimeSlot take the section lock; quota, enrolledCount and classroom are volatile and getOccupancy() reads quota and enrolledCount together under the lock; timeSlots is replaced by a new list on every change instead of being modified in place; setEnrolledCount/isFull stay lock-free for the unsynchronized simulation
+// AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — validation, read-only time slots, section-lock setters, volatile fields, getOccupancy
 public class Section {
     private String sectionId;
-    private Course course;
-    private Semester semester;
-    private String instructorName;
+    // volatile: changed by SectionManager, read without a lock by GUI screens
+    private volatile Course course;
+    private volatile Semester semester;
+    private volatile String instructorName;
     // volatile: read without the lock by GUI screens; writes happen under the section lock
     private volatile int quota;
     private volatile int enrolledCount;
@@ -102,6 +102,7 @@ public class Section {
     }
 
     public void setEnrolledCount(int enrolledCount) {
+        // AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: added this non-negative check
         // No upper bound on purpose: the unsynchronized simulation must be able to exceed the quota.
         if (enrolledCount < 0) {
             throw new IllegalArgumentException("enrolledCount must not be negative: " + enrolledCount);

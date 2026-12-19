@@ -4,7 +4,7 @@ import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML persistence stub generated
-// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Made FilePersistenceManager a singleton as decided by Berrak Başak, so every class shares one read/write lock; the lock is created in fair mode; the instance keeps no state besides the lock
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — singleton with one fair read/write lock
 public class FilePersistenceManager {
     // Created eagerly when the class is loaded, which the JVM does exactly once and thread-safely.
     private static final FilePersistenceManager INSTANCE = new FilePersistenceManager();

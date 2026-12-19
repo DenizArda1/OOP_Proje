@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
-// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: replaced the iterative prerequisite-chain search (Deque + visited set) with a simpler recursive requires() as requested by Berrak Başak; added non-negative credits check (setter and constructor), read-only getPrerequisites(), null-safe copying setPrerequisites(), and self/cyclic prerequisite rejection in addPrerequisite()
+// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — non-negative credits check, read-only getPrerequisites, validated copying setPrerequisites, self/cycle rejection in addPrerequisite
 public class Course {
     private String courseCode;
     private String title;
@@ -101,6 +101,7 @@ public class Course {
         }
     }
 
+    // AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: replaced the iterative chain search (Deque + visited set) with this recursive requires()
     // True if target appears anywhere in the prerequisite chain.
     private boolean requires(Course target) {
         for (Course prerequisite : prerequisites) {

@@ -3,7 +3,7 @@ package edu.ytu.obs.model;
 import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
-// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Made capacity volatile as decided by Berrak Başak; capacity changes are meant to go through SectionManager under the persistence write lock
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — volatile capacity; equals/hashCode compare roomId and building
 public class Classroom {
     private String roomId;
     // volatile: read without a lock; change it only through SectionManager under the persistence write lock
@@ -44,11 +44,11 @@ public class Classroom {
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof Classroom classroom)) return false;
-        return Objects.equals(roomId, classroom.roomId);
+        return Objects.equals(roomId, classroom.roomId) && Objects.equals(building, classroom.building);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(roomId);
+        return Objects.hash(roomId, building);
     }
 }

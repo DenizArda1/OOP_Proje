@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — No corrections after review; wrote Course tests for the cases selected by Berrak Başak: read-only prerequisites, null/copy in setPrerequisites, credits (negative/zero/positive), self/direct/indirect cycles, acyclic diamond
+// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Wrote Course tests for the cases selected by Berrak Başak: read-only prerequisites, null/copy in setPrerequisites, credits (negative/zero/positive), self/direct/indirect cycles, acyclic diamond
 class CourseTest {
 
     private static Course course(String code) {

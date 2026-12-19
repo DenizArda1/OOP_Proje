@@ -15,8 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: added the setEnrolledCount() test (negative rejected, zero and positive accepted); wrote Section tests for the cases selected by Berrak Başak: timeSlots null/copy/add/read-only, quota validation (negative, below/equal enrolledCount), null course/semester
-// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Added the locking tests selected by Berrak Başak: getOccupancy values, an earlier getTimeSlots() list stays unchanged after addTimeSlot, setQuota and getOccupancy wait while the section lock is held
+// AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — time slot, quota and null checks; locking tests (getOccupancy, copy-on-write time slots, waiting for the section lock)
 class SectionTest {
 
     private Course course;
@@ -80,6 +79,7 @@ class SectionTest {
         assertEquals(20, section.getQuota());
     }
 
+    // AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: added this test
     @Test
     void setEnrolledCount_negativeThrows_zeroAndPositiveAccepted() {
         assertThrows(IllegalArgumentException.class, () -> section.setEnrolledCount(-1));

@@ -4,7 +4,7 @@ import java.time.LocalTime;
 import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
-// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 18.12.2026 — No corrections after review; changed startHour/endHour from int to LocalTime (design decision by Berrak Başak), implemented overlapsWith (same day, half-open interval: back-to-back slots do not overlap), added start-before-end validation (IllegalArgumentException) and toString
+// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 18.12.2026 — LocalTime start/end (Berrak's decision), start-before-end validation, overlapsWith (back-to-back slots do not overlap), toString
 public class TimeSlot {
     private DayOfWeek day;
     private LocalTime startHour;

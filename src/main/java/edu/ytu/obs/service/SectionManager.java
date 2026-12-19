@@ -1,34 +1,336 @@
 package edu.ytu.obs.service;
 
+import edu.ytu.obs.exception.SectionNotFoundException;
 import edu.ytu.obs.model.Classroom;
 import edu.ytu.obs.model.Course;
+import edu.ytu.obs.model.Enrollment;
+import edu.ytu.obs.model.EnrollmentStatus;
 import edu.ytu.obs.model.Section;
 import edu.ytu.obs.model.Semester;
+import edu.ytu.obs.model.TimeSlot;
 import edu.ytu.obs.persistence.DataStore;
+import edu.ytu.obs.persistence.FilePersistenceManager;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML service stub generated
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — section create/update/delete, classroom assignment and capacity change with locking
 public class SectionManager {
     private final DataStore dataStore;
     private final TimetableConflictChecker conflictChecker;
+
+    // Section changes run one at a time. Order: persistence lock -> this lock -> one section lock.
+    private final ReentrantLock managerLock = new ReentrantLock();
 
     public SectionManager(DataStore dataStore, TimetableConflictChecker conflictChecker) {
         this.dataStore = dataStore;
         this.conflictChecker = conflictChecker;
     }
 
+    // Rejects a duplicate ID.
     public Section createSection(String id, Course course, Semester semester, String instructorName, int quota) {
-        throw new UnsupportedOperationException("TODO (Kisi 2): Create and register section");
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("section id must not be blank");
+        }
+        Lock readLock = readLock();
+        readLock.lock();
+        try {
+            managerLock.lock();
+            try {
+                if (findSection(id) != null) {
+                    throw new IllegalArgumentException("a section with id " + id + " already exists");
+                }
+                Section section = new Section(id, requireCourse(course), semester, instructorName, quota);
+                dataStore.getSections().add(section);
+                return section;
+            } finally {
+                managerLock.unlock();
+            }
+        } finally {
+            readLock.unlock();
+        }
     }
 
+    // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: added createCourse and createClassroom so each course and classroom exists once
+    // Rejects a duplicate course code.
+    public Course createCourse(String code, String title, int credits, int targetYear) {
+        if (code == null || code.isBlank()) {
+            throw new IllegalArgumentException("course code must not be blank");
+        }
+        Lock readLock = readLock();
+        readLock.lock();
+        try {
+            managerLock.lock();
+            try {
+                Course course = new Course(code, title, credits, targetYear);
+                if (dataStore.getCourses().contains(course)) {
+                    throw new IllegalArgumentException("a course with code " + code + " already exists");
+                }
+                dataStore.getCourses().add(course);
+                return course;
+            } finally {
+                managerLock.unlock();
+            }
+        } finally {
+            readLock.unlock();
+        }
+    }
+
+    // Rejects a classroom with the same roomId and building.
+    public Classroom createClassroom(String roomId, int capacity, String building) {
+        if (roomId == null || roomId.isBlank()) {
+            throw new IllegalArgumentException("room id must not be blank");
+        }
+        if (capacity < 0) {
+            throw new IllegalArgumentException("capacity must not be negative: " + capacity);
+        }
+        Lock readLock = readLock();
+        readLock.lock();
+        try {
+            managerLock.lock();
+            try {
+                Classroom classroom = new Classroom(roomId, capacity, building);
+                if (dataStore.getClassrooms().contains(classroom)) {
+                    throw new IllegalArgumentException("classroom " + roomId + " in " + building
+                            + " already exists");
+                }
+                dataStore.getClassrooms().add(classroom);
+                return classroom;
+            } finally {
+                managerLock.unlock();
+            }
+        } finally {
+            readLock.unlock();
+        }
+    }
+
+    // Copies quota, instructor, time slots; course/semester only with no enrollments. Rejects classroom conflicts.
     public void updateSection(Section section) {
-        throw new UnsupportedOperationException("TODO (Kisi 2): Update section");
+        requireNotNull(section, "section");
+        Lock readLock = readLock();
+        readLock.lock();
+        try {
+            managerLock.lock();
+            try {
+                Section target = requireSection(section.getSectionId());
+                // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: reject the registered object
+                // Its fields may already have been changed without any check.
+                if (section == target) {
+                    throw new IllegalArgumentException(
+                            "updateSection needs a new Section object, not the registered one");
+                }
+                Course course = requireCourse(section.getCourse());
+                rejectClassroomConflicts(proposal(target.getSectionId(), course,
+                        section.getSemester(), section.getTimeSlots(), target.getClassroom()));
+                ReentrantLock sectionLock = target.getLock();
+                sectionLock.lock();
+                try {
+                    // All checks first, so a rejected update changes nothing.
+                    boolean courseOrSemesterChanges = target.getCourse() != course
+                            || !target.getSemester().equals(section.getSemester());
+                    if (courseOrSemesterChanges && target.getEnrolledCount() > 0) {
+                        throw new IllegalStateException("course and semester cannot change while section "
+                                + target.getSectionId() + " has enrolled students");
+                    }
+                    int newQuota = section.getQuota();
+                    if (newQuota < target.getEnrolledCount()) {
+                        throw new IllegalArgumentException("quota (" + newQuota
+                                + ") must not be lower than enrolled count (" + target.getEnrolledCount() + ")");
+                    }
+                    Classroom room = target.getClassroom();
+                    if (room != null && newQuota > room.getCapacity()) {
+                        throw new IllegalArgumentException("quota (" + newQuota
+                                + ") must not exceed the capacity of classroom " + room.getRoomId()
+                                + " (" + room.getCapacity() + ")");
+                    }
+
+                    target.setCourse(course);
+                    target.setSemester(section.getSemester());
+                    target.setInstructorName(section.getInstructorName());
+                    target.setQuota(newQuota);
+                    target.setTimeSlots(section.getTimeSlots());
+                } finally {
+                    sectionLock.unlock();
+                }
+            } finally {
+                managerLock.unlock();
+            }
+        } finally {
+            readLock.unlock();
+        }
     }
 
-    public void deleteSection(String sectionId) {
-        throw new UnsupportedOperationException("TODO (Kisi 2): Delete section");
+    // Drops the active enrollments and returns them. No student lock: it would reverse the enrollment lock order.
+    public List<Enrollment> deleteSection(String sectionId) {
+        Lock readLock = readLock();
+        readLock.lock();
+        try {
+            managerLock.lock();
+            try {
+                Section target = requireSection(sectionId);
+                ReentrantLock sectionLock = target.getLock();
+                sectionLock.lock();
+                try {
+                    List<Enrollment> dropped = new ArrayList<>();
+                    for (Enrollment enrollment : dataStore.getEnrollments()) {
+                        if (enrollment.getStatus() == EnrollmentStatus.ACTIVE
+                                && target.equals(enrollment.getSection())) {
+                            enrollment.setStatus(EnrollmentStatus.DROPPED);
+                            dropped.add(enrollment);
+                        }
+                    }
+                    dataStore.getSections().remove(target);
+                    return dropped;
+                } finally {
+                    sectionLock.unlock();
+                }
+            } finally {
+                managerLock.unlock();
+            }
+        } finally {
+            readLock.unlock();
+        }
     }
 
-    public void assignClassroom(Section section, Classroom classroom) {
-        throw new UnsupportedOperationException("TODO (Kisi 2): Assign classroom with conflict/capacity checks");
+    // Rejects a classroom smaller than the quota or already used at an overlapping time.
+    public void assignClassroom(Section section, Classroom requested) {
+        requireNotNull(section, "section");
+        requireNotNull(requested, "classroom");
+        Lock readLock = readLock();
+        readLock.lock();
+        try {
+            managerLock.lock();
+            try {
+                Section target = requireSection(section.getSectionId());
+                Classroom classroom = requireClassroom(requested);
+                rejectClassroomConflicts(proposal(target.getSectionId(), target.getCourse(),
+                        target.getSemester(), target.getTimeSlots(), classroom));
+                ReentrantLock sectionLock = target.getLock();
+                sectionLock.lock();
+                try {
+                    if (classroom.getCapacity() < target.getQuota()) {
+                        throw new IllegalArgumentException("classroom " + classroom.getRoomId() + " capacity ("
+                                + classroom.getCapacity() + ") is lower than the quota of section "
+                                + target.getSectionId() + " (" + target.getQuota() + ")");
+                    }
+                    target.setClassroom(classroom);
+                } finally {
+                    sectionLock.unlock();
+                }
+            } finally {
+                managerLock.unlock();
+            }
+        } finally {
+            readLock.unlock();
+        }
+    }
+
+    // Under the write lock. Do not call while holding the read lock or the manager lock: it would deadlock.
+    public void changeClassroomCapacity(Classroom requested, int newCapacity) {
+        requireNotNull(requested, "classroom");
+        if (newCapacity < 0) {
+            throw new IllegalArgumentException("capacity must not be negative: " + newCapacity);
+        }
+        Lock writeLock = FilePersistenceManager.getInstance().getRwLock().writeLock();
+        writeLock.lock();
+        try {
+            Classroom classroom = requireClassroom(requested);
+            for (Section section : dataStore.getSections()) {
+                if (classroom.equals(section.getClassroom()) && section.getQuota() > newCapacity) {
+                    throw new IllegalArgumentException("capacity (" + newCapacity
+                            + ") is lower than the quota of section " + section.getSectionId()
+                            + " (" + section.getQuota() + ")");
+                }
+            }
+            classroom.setCapacity(newCapacity);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: classroom conflicts are rejected instead of returned (this and rejectClassroomConflicts)
+    // An unregistered copy with the new values; the checker skips the registered section (same ID).
+    private static Section proposal(String id, Course course, Semester semester,
+                                    List<TimeSlot> timeSlots, Classroom classroom) {
+        Section proposal = new Section(id, course, semester, null, 0);
+        proposal.setTimeSlots(timeSlots);
+        proposal.setClassroom(classroom);
+        return proposal;
+    }
+
+    // Sections without a classroom cannot conflict, and the checker rejects them.
+    private void rejectClassroomConflicts(Section proposal) {
+        if (proposal.getClassroom() == null) {
+            return;
+        }
+        List<Section> withClassroom = new ArrayList<>();
+        for (Section other : dataStore.getSections()) {
+            if (other.getClassroom() != null) {
+                withClassroom.add(other);
+            }
+        }
+        List<Section> conflicts = conflictChecker.findClassroomConflicts(proposal, withClassroom);
+        if (!conflicts.isEmpty()) {
+            List<String> ids = new ArrayList<>();
+            for (Section conflict : conflicts) {
+                ids.add(conflict.getSectionId());
+            }
+            throw new IllegalArgumentException("classroom " + proposal.getClassroom().getRoomId()
+                    + " is already used at an overlapping time by " + ids);
+        }
+    }
+
+    // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: use the registered classroom and course objects
+    // Always the registered object, so every section shares one object per classroom.
+    private Classroom requireClassroom(Classroom requested) {
+        for (Classroom classroom : dataStore.getClassrooms()) {
+            if (classroom.equals(requested)) {
+                return classroom;
+            }
+        }
+        throw new IllegalArgumentException("classroom " + requested.getRoomId() + " in "
+                + requested.getBuilding() + " is not registered; create it with createClassroom first");
+    }
+
+    // Always the registered object, so every section shares one object per course.
+    private Course requireCourse(Course requested) {
+        requireNotNull(requested, "course");
+        for (Course course : dataStore.getCourses()) {
+            if (course.equals(requested)) {
+                return course;
+            }
+        }
+        throw new IllegalArgumentException("course " + requested.getCourseCode()
+                + " is not registered; create it with createCourse first");
+    }
+
+    private Section requireSection(String sectionId) {
+        Section section = findSection(sectionId);
+        if (section == null) {
+            throw new SectionNotFoundException("Section does not exist in DataStore: " + sectionId);
+        }
+        return section;
+    }
+
+    private Section findSection(String sectionId) {
+        for (Section section : dataStore.getSections()) {
+            if (section.getSectionId() != null && section.getSectionId().equals(sectionId)) {
+                return section;
+            }
+        }
+        return null;
+    }
+
+    private static Lock readLock() {
+        return FilePersistenceManager.getInstance().getRwLock().readLock();
+    }
+
+    private static void requireNotNull(Object value, String name) {
+        if (value == null) {
+            throw new IllegalArgumentException(name + " must not be null");
+        }
     }
 }
