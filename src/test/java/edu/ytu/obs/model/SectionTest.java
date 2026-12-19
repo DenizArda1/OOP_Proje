@@ -7,12 +7,16 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 // AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: added the setEnrolledCount() test (negative rejected, zero and positive accepted); wrote Section tests for the cases selected by Berrak Başak: timeSlots null/copy/add/read-only, quota validation (negative, below/equal enrolledCount), null course/semester
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Added the locking tests selected by Berrak Başak: getOccupancy values, an earlier getTimeSlots() list stays unchanged after addTimeSlot, setQuota and getOccupancy wait while the section lock is held
 class SectionTest {
 
     private Course course;
@@ -82,6 +86,68 @@ class SectionTest {
         assertDoesNotThrow(() -> section.setEnrolledCount(0));
         assertDoesNotThrow(() -> section.setEnrolledCount(25));
         assertEquals(25, section.getEnrolledCount());
+    }
+
+    // Waits until the thread is blocked on this section's lock, so the test does not depend on sleep timing.
+    private void awaitQueuedOnSectionLock(Thread thread) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5_000;
+        while (!section.getLock().hasQueuedThread(thread)) {
+            if (System.currentTimeMillis() > deadline) {
+                throw new AssertionError("thread never waited for the section lock");
+            }
+            Thread.sleep(5);
+        }
+    }
+
+    @Test
+    void getOccupancy_returnsEnrolledCountAndQuotaTogether() {
+        section.setEnrolledCount(12);
+        assertEquals(new Section.Occupancy(12, 30), section.getOccupancy());
+    }
+
+    @Test
+    void addTimeSlot_listReturnedEarlierStaysUnchanged() {
+        section.addTimeSlot(slot(DayOfWeek.MON, "09:00", "11:00"));
+        List<TimeSlot> before = section.getTimeSlots();
+
+        section.addTimeSlot(slot(DayOfWeek.TUE, "09:00", "11:00"));
+
+        assertEquals(1, before.size());
+        assertEquals(2, section.getTimeSlots().size());
+    }
+
+    @Test
+    void setQuota_waitsWhileSectionLockIsHeld() throws InterruptedException {
+        Thread writer = new Thread(() -> section.setQuota(40));
+        section.getLock().lock();
+        try {
+            writer.start();
+            awaitQueuedOnSectionLock(writer);
+            assertEquals(30, section.getQuota());
+        } finally {
+            section.getLock().unlock();
+        }
+        writer.join(5_000);
+        assertFalse(writer.isAlive());
+        assertEquals(40, section.getQuota());
+    }
+
+    @Test
+    void getOccupancy_waitsWhileSectionLockIsHeld() throws InterruptedException {
+        AtomicReference<Section.Occupancy> result = new AtomicReference<>();
+        Thread reader = new Thread(() -> result.set(section.getOccupancy()));
+        section.getLock().lock();
+        try {
+            reader.start();
+            awaitQueuedOnSectionLock(reader);
+            assertNull(result.get());
+            section.setEnrolledCount(25);
+        } finally {
+            section.getLock().unlock();
+        }
+        reader.join(5_000);
+        assertFalse(reader.isAlive());
+        assertEquals(new Section.Occupancy(25, 30), result.get());
     }
 
     @Test

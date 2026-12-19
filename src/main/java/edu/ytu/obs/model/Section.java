@@ -8,16 +8,23 @@ import java.util.concurrent.locks.ReentrantLock;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
 // AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: added a non-negative check to setEnrolledCount() (no upper bound, so the unsynchronized simulation can still exceed the quota) as requested by Berrak Başak; added non-null course/semester checks, quota validation (not negative or below enrolledCount), null-safe copying setTimeSlots(), read-only getTimeSlots() and addTimeSlot(); enrolledCount/isFull() locking intentionally left unchanged
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Applied Berrak Başak's locking decisions: setQuota/setClassroom/setTimeSlots/addTimeSlot take the section lock; quota, enrolledCount and classroom are volatile and getOccupancy() reads quota and enrolledCount together under the lock; timeSlots is replaced by a new list on every change instead of being modified in place; setEnrolledCount/isFull stay lock-free for the unsynchronized simulation
 public class Section {
     private String sectionId;
     private Course course;
     private Semester semester;
     private String instructorName;
-    private int quota;
-    private int enrolledCount;
-    private List<TimeSlot> timeSlots;
-    private Classroom classroom;
+    // volatile: read without the lock by GUI screens; writes happen under the section lock
+    private volatile int quota;
+    private volatile int enrolledCount;
+    // Never modified in place: every change publishes a new list, so lock-free readers see a complete list
+    private volatile List<TimeSlot> timeSlots;
+    private volatile Classroom classroom;
     private final ReentrantLock lock;
+
+    // Quota and enrolled count read together under the section lock, so the pair is consistent.
+    public record Occupancy(int enrolledCount, int quota) {
+    }
 
     public Section(String sectionId, Course course, Semester semester, String instructorName, int quota) {
         requireNotNull(course, "course");
@@ -73,16 +80,21 @@ public class Section {
         return quota;
     }
 
+    // Takes the section lock so the enrolledCount check and the write cannot interleave with an enrollment.
     public void setQuota(int quota) {
-        // NOTE: enrolledCount is read without the section lock; pending the locking-scope decision.
         if (quota < 0) {
             throw new IllegalArgumentException("quota must not be negative: " + quota);
         }
-        if (quota < enrolledCount) {
-            throw new IllegalArgumentException(
-                    "quota (" + quota + ") must not be lower than enrolled count (" + enrolledCount + ")");
+        lock.lock();
+        try {
+            if (quota < enrolledCount) {
+                throw new IllegalArgumentException(
+                        "quota (" + quota + ") must not be lower than enrolled count (" + enrolledCount + ")");
+            }
+            this.quota = quota;
+        } finally {
+            lock.unlock();
         }
-        this.quota = quota;
     }
 
     public int getEnrolledCount() {
@@ -112,14 +124,28 @@ public class Section {
                 copy.add(slot);
             }
         }
-        this.timeSlots = copy;
+        lock.lock();
+        try {
+            this.timeSlots = copy;
+        } finally {
+            lock.unlock();
+        }
     }
 
-    // Adds a time slot (null rejected, duplicate ignored).
+    // Adds a time slot (null rejected, duplicate ignored) by publishing a new list.
+    // The lock keeps two concurrent additions from losing one another.
     public void addTimeSlot(TimeSlot slot) {
         requireNotNull(slot, "timeSlot");
-        if (!timeSlots.contains(slot)) {
-            timeSlots.add(slot);
+        lock.lock();
+        try {
+            if (timeSlots.contains(slot)) {
+                return;
+            }
+            List<TimeSlot> copy = new ArrayList<>(timeSlots);
+            copy.add(slot);
+            this.timeSlots = copy;
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -128,7 +154,22 @@ public class Section {
     }
 
     public void setClassroom(Classroom classroom) {
-        this.classroom = classroom;
+        lock.lock();
+        try {
+            this.classroom = classroom;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Reads quota and enrolledCount together under the section lock.
+    public Occupancy getOccupancy() {
+        lock.lock();
+        try {
+            return new Occupancy(enrolledCount, quota);
+        } finally {
+            lock.unlock();
+        }
     }
 
     public ReentrantLock getLock() {

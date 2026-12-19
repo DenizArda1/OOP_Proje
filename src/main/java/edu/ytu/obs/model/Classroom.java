@@ -3,9 +3,11 @@ package edu.ytu.obs.model;
 import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — Made capacity volatile as decided by Berrak Başak; capacity changes are meant to go through SectionManager under the persistence write lock
 public class Classroom {
     private String roomId;
-    private int capacity;
+    // volatile: read without a lock; change it only through SectionManager under the persistence write lock
+    private volatile int capacity;
     private String building;
 
     public Classroom(String roomId, int capacity, String building) {
