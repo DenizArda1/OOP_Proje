@@ -129,13 +129,8 @@ public class SimulationView extends BorderPane {
             simStudents.add(s);
         }
 
-        TimetableConflictChecker noConflictChecker = new TimetableConflictChecker() {
-            @Override
-            public boolean hasStudentConflict(Student student, Section candidate) {
-                return false;
-            }
-        };
-        EnrollmentManager simManager = new EnrollmentManager(simStore, new PrerequisiteChecker(), noConflictChecker);
+        EnrollmentManager simManager = new EnrollmentManager(
+                simStore, new PrerequisiteChecker(), new TimetableConflictChecker());
 
         Thread coordinatorThread = new Thread(() -> {
             CountDownLatch readyLatch = new CountDownLatch(TOTAL_STUDENTS);

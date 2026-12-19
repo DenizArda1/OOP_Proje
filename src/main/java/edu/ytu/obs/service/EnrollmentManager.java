@@ -10,12 +10,14 @@ import edu.ytu.obs.model.Student;
 import edu.ytu.obs.persistence.DataStore;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Adapted to thread-safe CopyOnWriteArrayList DataStore: clean 2-level hierarchical lock ordering (Student -> Section.lock) and TOCTOU-safe drop()
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Adapted to thread-safe CopyOnWriteArrayList DataStore, 2-level hierarchical lock ordering (Student -> Section.lock), TOCTOU-safe drop(), and findStudentConflicts list API
 public class EnrollmentManager {
     private final DataStore dataStore;
     private final PrerequisiteChecker prerequisiteChecker;
@@ -48,11 +50,7 @@ public class EnrollmentManager {
             try {
                 verifySectionExists(section);
                 prerequisiteChecker.checkEligibility(student, section);
-
-                if (conflictChecker.hasStudentConflict(student, section)) {
-                    throw new EnrollmentException(
-                            "Timetable conflict detected for section: " + section.getSectionId());
-                }
+                verifyNoTimetableConflict(student, section);
 
                 if (section.isFull()) {
                     throw new QuotaExceededException(
@@ -91,10 +89,7 @@ public class EnrollmentManager {
         verifySectionExists(section);
 
         prerequisiteChecker.checkEligibility(student, section);
-        if (conflictChecker.hasStudentConflict(student, section)) {
-            throw new EnrollmentException(
-                    "Timetable conflict detected for section: " + section.getSectionId());
-        }
+        verifyNoTimetableConflict(student, section);
 
         // Unsynchronized check-then-act on quota
         if (section.isFull()) {
@@ -151,6 +146,18 @@ public class EnrollmentManager {
             } finally {
                 sectionLock.unlock();
             }
+        }
+    }
+
+    private void verifyNoTimetableConflict(Student student, Section candidate) {
+        List<Section> conflicts = conflictChecker.findStudentConflicts(student, candidate);
+        if (!conflicts.isEmpty()) {
+            String conflictingIds = conflicts.stream()
+                    .map(Section::getSectionId)
+                    .collect(Collectors.joining(", "));
+            throw new EnrollmentException(
+                    "Timetable conflict detected for section " + candidate.getSectionId()
+                            + " with enrolled section(s): " + conflictingIds);
         }
     }
 

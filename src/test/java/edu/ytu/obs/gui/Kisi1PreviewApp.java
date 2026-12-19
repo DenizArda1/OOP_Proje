@@ -3,8 +3,6 @@ package edu.ytu.obs.gui;
 import edu.ytu.obs.model.Classroom;
 import edu.ytu.obs.model.Course;
 import edu.ytu.obs.model.DayOfWeek;
-import edu.ytu.obs.model.Enrollment;
-import edu.ytu.obs.model.EnrollmentStatus;
 import edu.ytu.obs.model.LetterGrade;
 import edu.ytu.obs.model.Section;
 import edu.ytu.obs.model.Semester;
@@ -88,29 +86,8 @@ public class Kisi1PreviewApp {
             deniz.getTranscript().addCourseGrade(introCs, LetterGrade.AA);
             store.getStudents().add(deniz);
 
-            TimetableConflictChecker fallbackConflictChecker = new TimetableConflictChecker() {
-                @Override
-                public boolean hasStudentConflict(Student student, Section candidate) {
-                    try {
-                        return super.hasStudentConflict(student, candidate);
-                    } catch (UnsupportedOperationException ex) {
-                        for (Enrollment e : student.getCurrentEnrollments()) {
-                            if (e.getStatus() == EnrollmentStatus.ACTIVE && e.getSection() != null) {
-                                for (TimeSlot s1 : e.getSection().getTimeSlots()) {
-                                    for (TimeSlot s2 : candidate.getTimeSlots()) {
-                                        if (s1.overlapsWith(s2)) {
-                                            return true;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        return false;
-                    }
-                }
-            };
-
-            EnrollmentManager manager = new EnrollmentManager(store, new PrerequisiteChecker(), fallbackConflictChecker);
+            EnrollmentManager manager = new EnrollmentManager(
+                    store, new PrerequisiteChecker(), new TimetableConflictChecker());
             manager.enroll(deniz, secOop);
 
             StudentPortalView portal = new StudentPortalView(deniz, store, manager);

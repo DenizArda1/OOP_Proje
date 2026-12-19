@@ -191,8 +191,8 @@ classDiagram
     }
 
     class TimetableConflictChecker {
-        +hasStudentConflict(Student s, Section candidate) boolean
-        +hasClassroomConflict(Section candidate, List~Section~ allSections) boolean
+        +findStudentConflicts(Student s, Section candidate) List~Section~
+        +findClassroomConflicts(Section candidate, List~Section~ allSections) List~Section~
     }
 
     class GpaCalculator {

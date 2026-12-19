@@ -40,14 +40,7 @@ class EnrollmentManagerTest {
     void setUp() {
         dataStore = new DataStore();
         PrerequisiteChecker prerequisiteChecker = new PrerequisiteChecker();
-        TimetableConflictChecker noConflictStub = new TimetableConflictChecker() {
-            @Override
-            public boolean hasStudentConflict(Student student, Section candidate) {
-                return false;
-            }
-        };
-
-        enrollmentManager = new EnrollmentManager(dataStore, prerequisiteChecker, noConflictStub);
+        enrollmentManager = new EnrollmentManager(dataStore, prerequisiteChecker, new TimetableConflictChecker());
         openSemester = new Semester(
                 "2026-2027 Fall",
                 LocalDate.now().minusDays(3),

@@ -1,7 +1,6 @@
 package edu.ytu.obs.model;
 
 import java.time.LocalTime;
-import java.time.LocalTime;
 import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
