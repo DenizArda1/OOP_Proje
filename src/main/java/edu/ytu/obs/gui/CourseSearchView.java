@@ -1,0 +1,347 @@
+package edu.ytu.obs.gui;
+
+import edu.ytu.obs.exception.EnrollmentException;
+import edu.ytu.obs.model.Classroom;
+import edu.ytu.obs.model.Course;
+import edu.ytu.obs.model.DayOfWeek;
+import edu.ytu.obs.model.Enrollment;
+import edu.ytu.obs.model.EnrollmentStatus;
+import edu.ytu.obs.model.Section;
+import edu.ytu.obs.model.Student;
+import edu.ytu.obs.model.TimeSlot;
+import edu.ytu.obs.persistence.DataStore;
+import edu.ytu.obs.rule.CreditLimitRule;
+import edu.ytu.obs.service.EnrollmentManager;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
+import javafx.scene.control.Separator;
+import javafx.scene.control.SplitPane;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.stream.Collectors;
+
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Course search, filter, enroll/drop screen with Alert popups and 28-credit tracker
+public class CourseSearchView extends BorderPane {
+
+    private static final String ALL_DAYS_OPTION = "Tüm Günler";
+
+    private final Student student;
+    private final DataStore dataStore;
+    private final EnrollmentManager enrollmentManager;
+    private final Runnable onEnrollmentChanged;
+    private final Runnable onViewTimetableRequested;
+
+    private final TextField courseCodeFilterField;
+    private final TextField instructorFilterField;
+    private final ComboBox<String> dayFilterCombo;
+
+    private final TableView<Section> sectionTable;
+    private final ObservableList<Section> filteredSections;
+    private final ListView<String> activeEnrollmentsList;
+    private final Label studentCreditLabel;
+
+    public CourseSearchView(Student student,
+                            DataStore dataStore,
+                            EnrollmentManager enrollmentManager,
+                            Runnable onEnrollmentChanged,
+                            Runnable onViewTimetableRequested) {
+        this.student = Objects.requireNonNull(student, "student cannot be null");
+        this.dataStore = Objects.requireNonNull(dataStore, "dataStore cannot be null");
+        this.enrollmentManager = Objects.requireNonNull(enrollmentManager, "enrollmentManager cannot be null");
+        this.onEnrollmentChanged = onEnrollmentChanged != null ? onEnrollmentChanged : () -> {};
+        this.onViewTimetableRequested = onViewTimetableRequested != null ? onViewTimetableRequested : () -> {};
+
+        setPadding(new Insets(14));
+
+        // ==================== TOP: SEARCH & FILTERS ====================
+        Label headerLabel = new Label("Ders Arama ve Kayıt Ekranı");
+        headerLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+
+        courseCodeFilterField = new TextField();
+        courseCodeFilterField.setPromptText("Ders kodu veya adı (ör. BLM2012)");
+        courseCodeFilterField.setPrefWidth(210);
+        courseCodeFilterField.textProperty().addListener((obs, oldV, newV) -> applyFilters());
+
+        instructorFilterField = new TextField();
+        instructorFilterField.setPromptText("Öğretim üyesi (ör. Dr. Yıldız)");
+        instructorFilterField.setPrefWidth(190);
+        instructorFilterField.textProperty().addListener((obs, oldV, newV) -> applyFilters());
+
+        dayFilterCombo = new ComboBox<>();
+        dayFilterCombo.getItems().add(ALL_DAYS_OPTION);
+        for (DayOfWeek day : DayOfWeek.values()) {
+            dayFilterCombo.getItems().add(day.name());
+        }
+        dayFilterCombo.setValue(ALL_DAYS_OPTION);
+        dayFilterCombo.setOnAction(e -> applyFilters());
+
+        Button clearFiltersButton = new Button("Filtreleri Temizle");
+        clearFiltersButton.setOnAction(e -> clearFilters());
+
+        HBox filterBar = new HBox(10,
+                new Label("Ders:"), courseCodeFilterField,
+                new Label("Hoca:"), instructorFilterField,
+                new Label("Gün:"), dayFilterCombo,
+                clearFiltersButton);
+        filterBar.setAlignment(Pos.CENTER_LEFT);
+        filterBar.setPadding(new Insets(8, 0, 8, 0));
+
+        setTop(new VBox(4, headerLabel, filterBar, new Separator()));
+
+        // ==================== CENTER: SECTIONS TABLE + ACTIVE ENROLLMENTS ====================
+        filteredSections = FXCollections.observableArrayList();
+        sectionTable = createSectionTable();
+        sectionTable.setItems(filteredSections);
+
+        activeEnrollmentsList = new ListView<>();
+        activeEnrollmentsList.setPrefWidth(270);
+        Label activeListTitle = new Label("Aktif Kayıtlı Şubelerim");
+        activeListTitle.setStyle("-fx-font-weight: bold;");
+        VBox rightSidebar = new VBox(6, activeListTitle, activeEnrollmentsList);
+        VBox.setVgrow(activeEnrollmentsList, Priority.ALWAYS);
+        rightSidebar.setPadding(new Insets(0, 0, 0, 8));
+
+        SplitPane centerSplit = new SplitPane(sectionTable, rightSidebar);
+        centerSplit.setDividerPositions(0.74);
+        BorderPane.setMargin(centerSplit, new Insets(10, 0, 10, 0));
+        setCenter(centerSplit);
+
+        // ==================== BOTTOM: ACTIONS & CREDIT SUMMARY ====================
+        Button enrollButton = new Button("Seçili Şubeye Kayıt Ol (Enroll)");
+        enrollButton.setStyle("-fx-background-color: #2E7D32; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 16;");
+        enrollButton.setOnAction(e -> handleEnroll());
+
+        Button dropButton = new Button("Seçili Şubeyi Bırak (Drop)");
+        dropButton.setStyle("-fx-background-color: #C62828; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 16;");
+        dropButton.setOnAction(e -> handleDrop());
+
+        Button viewTimetableButton = new Button("Ders Programımı Gör");
+        viewTimetableButton.setStyle("-fx-padding: 8 14;");
+        viewTimetableButton.setOnAction(e -> this.onViewTimetableRequested.run());
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        studentCreditLabel = new Label();
+        studentCreditLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold;");
+
+        HBox bottomBar = new HBox(12, enrollButton, dropButton, viewTimetableButton, spacer, studentCreditLabel);
+        bottomBar.setAlignment(Pos.CENTER_LEFT);
+        bottomBar.setPadding(new Insets(8, 0, 0, 0));
+
+        setBottom(new VBox(6, new Separator(), bottomBar));
+
+        refreshView();
+    }
+
+    private TableView<Section> createSectionTable() {
+        TableView<Section> table = new TableView<>();
+        table.setPlaceholder(new Label("Filtreye uygun açılmış şube bulunamadı."));
+
+        TableColumn<Section, String> sectionIdCol = new TableColumn<>("Şube");
+        sectionIdCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getSectionId()));
+        sectionIdCol.setPrefWidth(95);
+
+        TableColumn<Section, String> codeCol = new TableColumn<>("Ders Kodu");
+        codeCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getCourse().getCourseCode()));
+        codeCol.setPrefWidth(90);
+
+        TableColumn<Section, String> titleCol = new TableColumn<>("Ders Adı");
+        titleCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getCourse().getTitle()));
+        titleCol.setPrefWidth(175);
+
+        TableColumn<Section, String> creditCol = new TableColumn<>("Kredi (Yıl)");
+        creditCol.setCellValueFactory(cell -> {
+            Course c = cell.getValue().getCourse();
+            return new SimpleStringProperty(c.getCredits() + " kr (" + c.getTargetYear() + ". Sınıf)");
+        });
+        creditCol.setPrefWidth(95);
+
+        TableColumn<Section, String> instructorCol = new TableColumn<>("Öğretim Üyesi");
+        instructorCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getInstructorName()));
+        instructorCol.setPrefWidth(130);
+
+        TableColumn<Section, String> scheduleCol = new TableColumn<>("Gün ve Saatler");
+        scheduleCol.setCellValueFactory(cell -> new SimpleStringProperty(formatSchedule(cell.getValue())));
+        scheduleCol.setPrefWidth(165);
+
+        TableColumn<Section, String> roomCol = new TableColumn<>("Derslik");
+        roomCol.setCellValueFactory(cell -> {
+            Classroom r = cell.getValue().getClassroom();
+            return new SimpleStringProperty(r == null ? "Atanmadı" : r.getBuilding() + "-" + r.getRoomId());
+        });
+        roomCol.setPrefWidth(95);
+
+        TableColumn<Section, String> quotaCol = new TableColumn<>("Kontenjan");
+        quotaCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getEnrolledCount() + " / " + cell.getValue().getQuota()));
+        quotaCol.setPrefWidth(85);
+
+        table.getColumns().addAll(List.of(
+                sectionIdCol, codeCol, titleCol, creditCol, instructorCol, scheduleCol, roomCol, quotaCol
+        ));
+        return table;
+    }
+
+    private void handleEnroll() {
+        Section selected = sectionTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert(Alert.AlertType.WARNING, "Şube Seçilmedi", "Lütfen tablodan kayıt olmak istediğiniz şubeyi seçin.");
+            return;
+        }
+
+        try {
+            enrollmentManager.enroll(student, selected);
+            refreshView();
+            onEnrollmentChanged.run();
+            showAlert(Alert.AlertType.INFORMATION, "Kayıt Başarılı",
+                    selected.getSectionId() + " (" + selected.getCourse().getTitle() + ") şubesine kaydınız tamamlandı.");
+        } catch (EnrollmentException ex) {
+            showAlert(Alert.AlertType.WARNING, "Kayıt Kuralına Takıldı", ex.getMessage());
+        } catch (RuntimeException ex) {
+            showAlert(Alert.AlertType.ERROR, "Sistem Hatası", ex.getMessage());
+        }
+    }
+
+    private void handleDrop() {
+        Section selected = resolveSelectedSectionForDrop();
+        if (selected == null) {
+            showAlert(Alert.AlertType.WARNING, "Şube Seçilmedi",
+                    "Lütfen bırakmak istediğiniz şubeyi tablodan veya sağdaki aktif kayıtlarınızdan seçin.");
+            return;
+        }
+
+        try {
+            enrollmentManager.drop(student, selected);
+            refreshView();
+            onEnrollmentChanged.run();
+            showAlert(Alert.AlertType.INFORMATION, "Ders Bırakıldı",
+                    selected.getSectionId() + " şubesi aktif kayıtlarınızdan çıkarıldı.");
+        } catch (EnrollmentException ex) {
+            showAlert(Alert.AlertType.WARNING, "Ders Bırakılamadı", ex.getMessage());
+        }
+    }
+
+    private Section resolveSelectedSectionForDrop() {
+        Section tableSelection = sectionTable.getSelectionModel().getSelectedItem();
+        if (tableSelection != null) {
+            return tableSelection;
+        }
+        int activeIdx = activeEnrollmentsList.getSelectionModel().getSelectedIndex();
+        List<Enrollment> activeList = getActiveEnrollments();
+        if (activeIdx >= 0 && activeIdx < activeList.size()) {
+            return activeList.get(activeIdx).getSection();
+        }
+        return null;
+    }
+
+    private void clearFilters() {
+        courseCodeFilterField.clear();
+        instructorFilterField.clear();
+        dayFilterCombo.setValue(ALL_DAYS_OPTION);
+        applyFilters();
+    }
+
+    public void refreshView() {
+        applyFilters();
+        sectionTable.refresh();
+
+        List<String> activeItems = new ArrayList<>();
+        for (Enrollment e : getActiveEnrollments()) {
+            Section s = e.getSection();
+            activeItems.add(s.getSectionId() + " — " + s.getCourse().getTitle()
+                    + " (" + s.getCourse().getCredits() + " kr)");
+        }
+        activeEnrollmentsList.setItems(FXCollections.observableArrayList(activeItems));
+
+        double gpa = student.getTranscript().computeGpa();
+        studentCreditLabel.setText(String.format(
+                "%s %s (%d. Sınıf | GPA: %.2f)   |   Aktif Kredi: %d / %d",
+                student.getName(),
+                student.getSurname(),
+                student.getYear(),
+                gpa,
+                student.getCurrentTotalCredits(),
+                CreditLimitRule.DEFAULT_MAX_CREDITS
+        ));
+    }
+
+    private void applyFilters() {
+        String courseQuery = courseCodeFilterField.getText() == null
+                ? "" : courseCodeFilterField.getText().trim().toLowerCase(Locale.ROOT);
+        String instrQuery = instructorFilterField.getText() == null
+                ? "" : instructorFilterField.getText().trim().toLowerCase(Locale.ROOT);
+        String daySelection = dayFilterCombo.getValue();
+
+        List<Section> matches = new ArrayList<>();
+        for (Section sec : dataStore.getSections()) {
+            if (!courseQuery.isEmpty()) {
+                String code = sec.getCourse().getCourseCode().toLowerCase(Locale.ROOT);
+                String title = sec.getCourse().getTitle().toLowerCase(Locale.ROOT);
+                if (!code.contains(courseQuery) && !title.contains(courseQuery)) {
+                    continue;
+                }
+            }
+            if (!instrQuery.isEmpty()) {
+                String instr = sec.getInstructorName() == null
+                        ? "" : sec.getInstructorName().toLowerCase(Locale.ROOT);
+                if (!instr.contains(instrQuery)) {
+                    continue;
+                }
+            }
+            if (daySelection != null && !ALL_DAYS_OPTION.equals(daySelection)) {
+                DayOfWeek requiredDay = DayOfWeek.valueOf(daySelection);
+                boolean hasDay = sec.getTimeSlots().stream().anyMatch(ts -> ts.getDay() == requiredDay);
+                if (!hasDay) {
+                    continue;
+                }
+            }
+            matches.add(sec);
+        }
+        filteredSections.setAll(matches);
+    }
+
+    private List<Enrollment> getActiveEnrollments() {
+        return student.getCurrentEnrollments().stream()
+                .filter(e -> e != null && e.getStatus() == EnrollmentStatus.ACTIVE && e.getSection() != null)
+                .collect(Collectors.toList());
+    }
+
+    private String formatSchedule(Section section) {
+        if (section.getTimeSlots().isEmpty()) {
+            return "-";
+        }
+        return section.getTimeSlots().stream()
+                .map(TimeSlot::toString)
+                .collect(Collectors.joining(", "));
+    }
+
+    private void showAlert(Alert.AlertType type, String title, String message) {
+        Alert alert = new Alert(type);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        alert.showAndWait();
+    }
+}

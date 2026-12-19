@@ -12,6 +12,7 @@ import edu.ytu.obs.persistence.DataStore;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented deadlock-free hierarchical locking (Student -> Section.lock -> DataStore.enrollments) and unsynchronized simulation path
@@ -101,9 +102,9 @@ public class EnrollmentManager {
                     "Section " + section.getSectionId() + " is full (quota: " + section.getQuota() + ")");
         }
 
-        // Yield between quota check and non-atomic count update so concurrent threads interleave predictably
-        Thread.yield();
-        int currentCount = section.getEnrolledCount();
+        // Realistic check-to-write gap without Section lock: allows concurrent threads that simultaneously
+        // observed isFull() == false to proceed and cause observable over-enrollment and/or lost updates.
+        LockSupport.parkNanos(1_200_000L);
         Enrollment enrollment = new Enrollment(
                 UUID.randomUUID().toString(),
                 student,
@@ -111,8 +112,9 @@ public class EnrollmentManager {
                 LocalDateTime.now(),
                 EnrollmentStatus.ACTIVE
         );
+        int observedCount = section.getEnrolledCount();
         Thread.yield();
-        section.setEnrolledCount(currentCount + 1);
+        section.setEnrolledCount(observedCount + 1);
 
         synchronized (student) {
             student.getCurrentEnrollments().add(enrollment);

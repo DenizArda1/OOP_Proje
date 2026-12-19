@@ -1,0 +1,248 @@
+package edu.ytu.obs.gui;
+
+import edu.ytu.obs.model.Classroom;
+import edu.ytu.obs.model.DayOfWeek;
+import edu.ytu.obs.model.Enrollment;
+import edu.ytu.obs.model.EnrollmentStatus;
+import edu.ytu.obs.model.Section;
+import edu.ytu.obs.model.Student;
+import edu.ytu.obs.model.TimeSlot;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Separator;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.RowConstraints;
+import javafx.scene.layout.VBox;
+
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Weekly timetable grid (08:00-18:00) with yellow conflict highlighting
+public class MyTimetableView extends BorderPane {
+
+    private static final int START_HOUR = 8;
+    private static final int END_HOUR = 18;
+
+    private final Student student;
+    private final GridPane timetableGrid;
+    private final Label conflictWarningBanner;
+
+    public MyTimetableView(Student student) {
+        this.student = Objects.requireNonNull(student, "student cannot be null");
+        setPadding(new Insets(14));
+
+        Label titleLabel = new Label("Haftalık Ders Programım (08:00 – 18:00)");
+        titleLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+
+        Button refreshButton = new Button("Tabloyu Yenile");
+        refreshButton.setOnAction(e -> refreshTimetable());
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        HBox headerRow = new HBox(12, titleLabel, spacer, refreshButton);
+        headerRow.setAlignment(Pos.CENTER_LEFT);
+
+        conflictWarningBanner = new Label();
+        conflictWarningBanner.setMaxWidth(Double.MAX_VALUE);
+        conflictWarningBanner.setWrapText(true);
+        conflictWarningBanner.setVisible(false);
+        conflictWarningBanner.setManaged(false);
+        conflictWarningBanner.setStyle(
+                "-fx-background-color: #FFF176; -fx-border-color: #FBC02D; -fx-border-width: 1.5; "
+                        + "-fx-text-fill: #333333; -fx-font-weight: bold; -fx-padding: 8 12;");
+
+        setTop(new VBox(8, headerRow, conflictWarningBanner, new Separator()));
+
+        timetableGrid = new GridPane();
+        timetableGrid.setHgap(4);
+        timetableGrid.setVgap(4);
+        timetableGrid.setPadding(new Insets(10, 4, 10, 4));
+        configureGridConstraints();
+
+        ScrollPane scrollPane = new ScrollPane(timetableGrid);
+        scrollPane.setFitToWidth(true);
+        scrollPane.setStyle("-fx-background-color: transparent;");
+        setCenter(scrollPane);
+
+        refreshTimetable();
+    }
+
+    private void configureGridConstraints() {
+        ColumnConstraints timeCol = new ColumnConstraints();
+        timeCol.setMinWidth(105);
+        timeCol.setPrefWidth(110);
+        timetableGrid.getColumnConstraints().add(timeCol);
+
+        for (int i = 0; i < DayOfWeek.values().length; i++) {
+            ColumnConstraints dayCol = new ColumnConstraints();
+            dayCol.setHgrow(Priority.ALWAYS);
+            dayCol.setPercentWidth(18.0);
+            timetableGrid.getColumnConstraints().add(dayCol);
+        }
+
+        RowConstraints headerRow = new RowConstraints();
+        headerRow.setMinHeight(34);
+        timetableGrid.getRowConstraints().add(headerRow);
+
+        for (int hour = START_HOUR; hour < END_HOUR; hour++) {
+            RowConstraints slotRow = new RowConstraints();
+            slotRow.setMinHeight(48);
+            slotRow.setVgrow(Priority.ALWAYS);
+            timetableGrid.getRowConstraints().add(slotRow);
+        }
+    }
+
+    public void refreshTimetable() {
+        timetableGrid.getChildren().clear();
+
+        // Column headers: Saat + MON..FRI
+        timetableGrid.add(createHeaderCell("Saat"), 0, 0);
+        DayOfWeek[] days = DayOfWeek.values();
+        for (int d = 0; d < days.length; d++) {
+            timetableGrid.add(createHeaderCell(formatDayTitle(days[d])), d + 1, 0);
+        }
+
+        List<Section> activeSections = getActiveSections();
+        Set<String> conflictingPairs = detectConflictingSectionPairs(activeSections);
+
+        for (int hour = START_HOUR; hour < END_HOUR; hour++) {
+            int rowIndex = (hour - START_HOUR) + 1;
+            LocalTime slotStart = LocalTime.of(hour, 0);
+            LocalTime slotEnd = LocalTime.of(hour + 1, 0);
+
+            Label hourCell = new Label(String.format("%02d:00 - %02d:00", hour, hour + 1));
+            hourCell.setAlignment(Pos.CENTER);
+            hourCell.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+            hourCell.setStyle("-fx-background-color: #ECEFF1; -fx-border-color: #CFD8DC; -fx-font-weight: bold; -fx-padding: 6;");
+            timetableGrid.add(hourCell, 0, rowIndex);
+
+            for (int d = 0; d < days.length; d++) {
+                DayOfWeek day = days[d];
+                TimeSlot cellWindow = new TimeSlot(day, slotStart, slotEnd);
+                List<Section> matchingSections = findSectionsInWindow(activeSections, cellWindow);
+
+                VBox cellBox = buildGridCell(matchingSections);
+                timetableGrid.add(cellBox, d + 1, rowIndex);
+            }
+        }
+
+        if (!conflictingPairs.isEmpty()) {
+            conflictWarningBanner.setText("DERS ÇAKIŞMASI UYARISI: " + String.join("  |  ", conflictingPairs));
+            conflictWarningBanner.setVisible(true);
+            conflictWarningBanner.setManaged(true);
+        } else {
+            conflictWarningBanner.setVisible(false);
+            conflictWarningBanner.setManaged(false);
+        }
+    }
+
+    private VBox buildGridCell(List<Section> matchingSections) {
+        VBox box = new VBox(3);
+        box.setPadding(new Insets(5));
+        box.setAlignment(Pos.CENTER);
+        box.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+
+        if (matchingSections.isEmpty()) {
+            box.setStyle("-fx-background-color: #FFFFFF; -fx-border-color: #E0E0E0;");
+            return box;
+        }
+
+        boolean hasConflict = matchingSections.size() > 1;
+        if (hasConflict) {
+            // Yellow background warning directly as chosen by Deniz Arda Şanal
+            box.setStyle("-fx-background-color: #FFF176; -fx-border-color: #FBC02D; -fx-border-width: 2;");
+            Label warnBadge = new Label("ÇAKIŞMA!");
+            warnBadge.setStyle("-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #5D4037;");
+            box.getChildren().add(warnBadge);
+        } else {
+            box.setStyle("-fx-background-color: #E3F2FD; -fx-border-color: #90CAF9; -fx-border-width: 1;");
+        }
+
+        for (Section sec : matchingSections) {
+            Classroom r = sec.getClassroom();
+            String roomText = (r == null) ? "" : " [" + r.getBuilding() + "-" + r.getRoomId() + "]";
+            Label secLabel = new Label(sec.getSectionId() + roomText + "\n" + sec.getCourse().getTitle());
+            secLabel.setWrapText(true);
+            secLabel.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #212121;");
+            box.getChildren().add(secLabel);
+        }
+        return box;
+    }
+
+    private List<Section> findSectionsInWindow(List<Section> activeSections, TimeSlot cellWindow) {
+        List<Section> matches = new ArrayList<>();
+        for (Section sec : activeSections) {
+            for (TimeSlot slot : sec.getTimeSlots()) {
+                if (slot.overlapsWith(cellWindow)) {
+                    matches.add(sec);
+                    break;
+                }
+            }
+        }
+        return matches;
+    }
+
+    private Set<String> detectConflictingSectionPairs(List<Section> activeSections) {
+        Set<String> pairs = new HashSet<>();
+        for (int i = 0; i < activeSections.size(); i++) {
+            for (int j = i + 1; j < activeSections.size(); j++) {
+                Section a = activeSections.get(i);
+                Section b = activeSections.get(j);
+                if (sectionsOverlap(a, b)) {
+                    pairs.add(a.getSectionId() + " ile " + b.getSectionId());
+                }
+            }
+        }
+        return pairs;
+    }
+
+    private boolean sectionsOverlap(Section a, Section b) {
+        for (TimeSlot slotA : a.getTimeSlots()) {
+            for (TimeSlot slotB : b.getTimeSlots()) {
+                if (slotA.overlapsWith(slotB)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private List<Section> getActiveSections() {
+        return student.getCurrentEnrollments().stream()
+                .filter(e -> e != null && e.getStatus() == EnrollmentStatus.ACTIVE && e.getSection() != null)
+                .map(Enrollment::getSection)
+                .collect(Collectors.toList());
+    }
+
+    private Label createHeaderCell(String text) {
+        Label label = new Label(text);
+        label.setAlignment(Pos.CENTER);
+        label.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        label.setStyle("-fx-background-color: #263238; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8;");
+        return label;
+    }
+
+    private String formatDayTitle(DayOfWeek day) {
+        return switch (day) {
+            case MON -> "Pazartesi (MON)";
+            case TUE -> "Salı (TUE)";
+            case WED -> "Çarşamba (WED)";
+            case THU -> "Perşembe (THU)";
+            case FRI -> "Cuma (FRI)";
+        };
+    }
+}
