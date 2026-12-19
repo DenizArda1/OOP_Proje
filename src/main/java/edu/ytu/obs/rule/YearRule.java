@@ -7,7 +7,7 @@ import edu.ytu.obs.model.Student;
 
 import java.util.Objects;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented GPA-based upper-year course eligibility (GPA >= 3.00 allows year + 1)
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified GPA >= 3.00 upper-year (year + 1) eligibility logic
 public class YearRule implements EnrollmentRule {
     public static final double UPPER_YEAR_MIN_GPA = 3.00;
 

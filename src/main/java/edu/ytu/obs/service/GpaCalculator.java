@@ -7,7 +7,7 @@ import edu.ytu.obs.model.Transcript;
 import java.util.Map;
 import java.util.Objects;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented GPA and unique-course credit calculation using latest grade on repeats
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified latest-grade resolution on repeats and zero-credit / empty-transcript division safety
 public class GpaCalculator {
 
     /**

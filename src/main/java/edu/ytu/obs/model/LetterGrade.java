@@ -1,6 +1,6 @@
 package edu.ytu.obs.model;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Set passing threshold to DC and above (>= 1.5)
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; passing threshold verified at DC and above (>= 1.5)
 public enum LetterGrade {
     AA(4.0),
     BA(3.5),

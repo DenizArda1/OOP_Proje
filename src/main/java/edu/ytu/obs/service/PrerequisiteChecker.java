@@ -14,7 +14,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented polymorphic rule evaluation in PrerequisiteChecker
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified polymorphicEnrollmentRule evaluation order
 public class PrerequisiteChecker {
     private final List<EnrollmentRule> rules;
 

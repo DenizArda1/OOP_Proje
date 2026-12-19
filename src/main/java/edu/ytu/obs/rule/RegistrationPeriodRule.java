@@ -7,7 +7,7 @@ import edu.ytu.obs.model.Student;
 
 import java.util.Objects;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented semester registration window check
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified open semester window validation
 public class RegistrationPeriodRule implements EnrollmentRule {
 
     @Override

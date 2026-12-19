@@ -29,9 +29,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Scenario 1 simulation view with 200 student threads and 5 sections (quotas: 60, 20, 20, 30, 40)
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Corrected after review: coalesced concurrent JavaFX UI refresh requests via AtomicBoolean uiRefreshPending to prevent 200-thread UI queue flooding and lock contention on simStore.getEnrollments()
 public class SimulationView extends BorderPane {
 
     private static final int TOTAL_STUDENTS = 200;
@@ -140,6 +141,7 @@ public class SimulationView extends BorderPane {
             CountDownLatch readyLatch = new CountDownLatch(TOTAL_STUDENTS);
             CountDownLatch startGate = new CountDownLatch(1);
             CountDownLatch doneLatch = new CountDownLatch(TOTAL_STUDENTS);
+            AtomicBoolean uiRefreshPending = new AtomicBoolean(false);
 
             for (int i = 0; i < TOTAL_STUDENTS; i++) {
                 final Student student = simStudents.get(i);
@@ -162,7 +164,12 @@ public class SimulationView extends BorderPane {
                     } catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
                     } finally {
-                        Platform.runLater(() -> updateBarsLive(simSections, simStore, false));
+                        if (uiRefreshPending.compareAndSet(false, true)) {
+                            Platform.runLater(() -> {
+                                uiRefreshPending.set(false);
+                                updateBarsLive(simSections, simStore, false);
+                            });
+                        }
                         doneLatch.countDown();
                     }
                 }, "Student-Sim-Thread-" + (i + 1));
@@ -205,13 +212,12 @@ public class SimulationView extends BorderPane {
         boolean inconsistencyDetected = false;
 
         int[] actualCounts = new int[sections.size()];
-        synchronized (simStore.getEnrollments()) {
-            for (Enrollment e : simStore.getEnrollments()) {
-                if (e.getStatus() == EnrollmentStatus.ACTIVE) {
-                    int idx = sections.indexOf(e.getSection());
-                    if (idx >= 0) {
-                        actualCounts[idx]++;
-                    }
+        // Lock-free snapshot iteration over DataStore's thread-safe CopyOnWriteArrayList
+        for (Enrollment e : simStore.getEnrollments()) {
+            if (e.getStatus() == EnrollmentStatus.ACTIVE) {
+                int idx = sections.indexOf(e.getSection());
+                if (idx >= 0) {
+                    actualCounts[idx]++;
                 }
             }
         }

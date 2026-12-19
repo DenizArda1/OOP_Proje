@@ -16,15 +16,19 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented 5 human-selected unit & concurrency tests for EnrollmentManager
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Added defect-driven test verifying drop() on concurrently removed section and defensive copy on Student.setCurrentEnrollments
 class EnrollmentManagerTest {
 
     private DataStore dataStore;
@@ -157,6 +161,65 @@ class EnrollmentManagerTest {
         assertEquals(140, quotaRejectedCount.get());
         assertEquals(60, section.getEnrolledCount());
         assertEquals(60, dataStore.getEnrollments().size());
+    }
+
+    @Test
+    void drop_removedSectionAndExternalEnrollmentListMutation_enforcesConsistency() {
+        // Defect-driven test added after review: drop() re-verifies section in DataStore inside lock,
+        // and Student.setCurrentEnrollments defends against external list mutation
+        Section section = new Section("BLM2012-DEL", sampleCourse, openSemester, "Dr. Yildiz", 30);
+        dataStore.getSections().add(section);
+        Student student = new Student("22011001", "Deniz", "Sanal", "1234", 2);
+        Enrollment enrollment = enrollmentManager.enroll(student, section);
+
+        List<Enrollment> externalCopy = new ArrayList<>(List.of(enrollment));
+        student.setCurrentEnrollments(externalCopy);
+        externalCopy.clear(); // External clear must not wipe student's internal enrollments
+        assertEquals(1, student.getCurrentEnrollments().size());
+
+        // Simulate section deletion from DataStore before drop completes
+        dataStore.getSections().remove(section);
+        assertThrows(SectionNotFoundException.class, () -> enrollmentManager.drop(student, section));
+    }
+
+    @Test
+    void dataStore_concurrentIterationDuringEnrollmentAndSetterReplacement_remainsThreadSafe() throws InterruptedException {
+        // Verifies DataStore collections remain CopyOnWriteArrayList even after setter calls,
+        // and concurrent readers iterating getEnrollments() during writes never throw ConcurrentModificationException
+        dataStore.setCourses(new ArrayList<>(List.of(sampleCourse)));
+        assertInstanceOf(CopyOnWriteArrayList.class, dataStore.getCourses());
+        assertInstanceOf(CopyOnWriteArrayList.class, dataStore.getEnrollments());
+
+        Section section = new Section("BLM2012-TS", sampleCourse, openSemester, "Dr. Yildiz", 80);
+        dataStore.getSections().add(section);
+        List<Student> students = createStudents(80);
+
+        AtomicBoolean readerFailed = new AtomicBoolean(false);
+        AtomicBoolean writingDone = new AtomicBoolean(false);
+
+        Thread readerThread = new Thread(() -> {
+            while (!writingDone.get()) {
+                try {
+                    for (Enrollment e : dataStore.getEnrollments()) {
+                        if (e.getStatus() == null) {
+                            readerFailed.set(true);
+                        }
+                    }
+                } catch (Throwable t) {
+                    readerFailed.set(true);
+                }
+            }
+        });
+        readerThread.start();
+
+        for (Student s : students) {
+            enrollmentManager.enroll(s, section);
+        }
+        writingDone.set(true);
+        readerThread.join(3000);
+
+        assertFalse(readerFailed.get(), "Concurrent snapshot iteration over DataStore must not fail");
+        assertEquals(80, dataStore.getEnrollments().size());
     }
 
     private List<Student> createStudents(int count) {

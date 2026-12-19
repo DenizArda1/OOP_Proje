@@ -9,8 +9,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented grade history list, latest-grade resolution, and GPA/credit delegation
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Corrected after review: replaced per-call GpaCalculator allocation with shared static final instance and added null-element rejection in setEntries()
 public class Transcript {
+    private static final GpaCalculator GPA_CALCULATOR = new GpaCalculator();
+
     private List<TranscriptEntry> entries;
 
     public Transcript() {
@@ -22,12 +24,16 @@ public class Transcript {
     }
 
     public void setEntries(List<TranscriptEntry> entries) {
-        this.entries = new ArrayList<>(Objects.requireNonNull(entries, "entries cannot be null"));
+        Objects.requireNonNull(entries, "entries cannot be null");
+        List<TranscriptEntry> copy = new ArrayList<>(entries.size());
+        for (TranscriptEntry entry : entries) {
+            Objects.requireNonNull(entry, "entries must not contain null elements");
+            copy.add(entry);
+        }
+        this.entries = copy;
     }
 
     public void addCourseGrade(Course course, LetterGrade grade) {
-        Objects.requireNonNull(course, "course cannot be null");
-        Objects.requireNonNull(grade, "grade cannot be null");
         this.entries.add(new TranscriptEntry(course, grade));
     }
 
@@ -37,24 +43,22 @@ public class Transcript {
     public Map<Course, LetterGrade> getLatestGradesByCourse() {
         Map<Course, LetterGrade> latestGrades = new LinkedHashMap<>();
         for (TranscriptEntry entry : entries) {
-            if (entry != null && entry.getCourse() != null && entry.getGrade() != null) {
-                latestGrades.put(entry.getCourse(), entry.getGrade());
-            }
+            latestGrades.put(entry.getCourse(), entry.getGrade());
         }
         return Collections.unmodifiableMap(latestGrades);
     }
 
     /**
-     * Computes GPA as specified in Section 1b of the project document by delegating to GpaCalculator.
+     * Computes GPA as specified in Section 1b of the project document by delegating to shared GpaCalculator.
      */
     public double computeGpa() {
-        return new GpaCalculator().calculateGpa(this);
+        return GPA_CALCULATOR.calculateGpa(this);
     }
 
     /**
-     * Computes total unique attempted credits as specified in Section 1b by delegating to GpaCalculator.
+     * Computes total unique attempted credits as specified in Section 1b by delegating to shared GpaCalculator.
      */
     public int computeTotalCredits() {
-        return new GpaCalculator().calculateTotalCredits(this);
+        return GPA_CALCULATOR.calculateTotalCredits(this);
     }
 }

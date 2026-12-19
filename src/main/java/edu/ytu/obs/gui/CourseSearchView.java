@@ -39,7 +39,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Course search, filter, enroll/drop screen with Alert popups and 28-credit tracker
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified filter predicates, 28-credit live counter, and Alert dialogs
 public class CourseSearchView extends BorderPane {
 
     private static final String ALL_DAYS_OPTION = "Tüm Günler";

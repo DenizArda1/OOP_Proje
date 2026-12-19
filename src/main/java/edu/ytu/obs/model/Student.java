@@ -1,24 +1,32 @@
 package edu.ytu.obs.model;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented active credit summation and completedCourses accessor per Section 1b
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Corrected after review: enforced undergraduate year upper bound (1..4) and backed currentEnrollments with thread-safe CopyOnWriteArrayList defensive copy
 public class Student extends User {
+    public static final int MIN_YEAR = 1;
+    public static final int MAX_YEAR = 4;
+
     private int year;
     private Transcript transcript;
     private List<Enrollment> currentEnrollments;
 
     public Student(String studentId, String name, String surname, String password, int year) {
         super(studentId, name, surname, password);
-        if (year < 1) {
-            throw new IllegalArgumentException("Student year must be at least 1");
-        }
+        validateYear(year);
         this.year = year;
         this.transcript = new Transcript();
-        this.currentEnrollments = new ArrayList<>();
+        this.currentEnrollments = new CopyOnWriteArrayList<>();
+    }
+
+    private static void validateYear(int year) {
+        if (year < MIN_YEAR || year > MAX_YEAR) {
+            throw new IllegalArgumentException(
+                    "Student year must be between " + MIN_YEAR + " and " + MAX_YEAR + ": " + year);
+        }
     }
 
     public String getStudentId() {
@@ -30,9 +38,7 @@ public class Student extends User {
     }
 
     public void setYear(int year) {
-        if (year < 1) {
-            throw new IllegalArgumentException("Student year must be at least 1");
-        }
+        validateYear(year);
         this.year = year;
     }
 
@@ -64,7 +70,11 @@ public class Student extends User {
     }
 
     public void setCurrentEnrollments(List<Enrollment> currentEnrollments) {
-        this.currentEnrollments = Objects.requireNonNull(currentEnrollments, "currentEnrollments cannot be null");
+        Objects.requireNonNull(currentEnrollments, "currentEnrollments cannot be null");
+        for (Enrollment enrollment : currentEnrollments) {
+            Objects.requireNonNull(enrollment, "currentEnrollments must not contain null elements");
+        }
+        this.currentEnrollments = new CopyOnWriteArrayList<>(currentEnrollments);
     }
 
     /**

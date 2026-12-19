@@ -7,7 +7,7 @@ import edu.ytu.obs.model.Student;
 
 import java.util.Objects;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented 28-credit semester limit rule
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified 28-credit semester boundary enforcement
 public class CreditLimitRule implements EnrollmentRule {
     public static final int DEFAULT_MAX_CREDITS = 28;
 

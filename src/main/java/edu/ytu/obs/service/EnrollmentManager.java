@@ -15,7 +15,7 @@ import java.util.UUID;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented deadlock-free hierarchical locking (Student -> Section.lock -> DataStore.enrollments) and unsynchronized simulation path
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Adapted to thread-safe CopyOnWriteArrayList DataStore: clean 2-level hierarchical lock ordering (Student -> Section.lock) and TOCTOU-safe drop()
 public class EnrollmentManager {
     private final DataStore dataStore;
     private final PrerequisiteChecker prerequisiteChecker;
@@ -31,7 +31,8 @@ public class EnrollmentManager {
 
     /**
      * Thread-safe enrollment using strict hierarchical lock ordering:
-     * Level 1: Student monitor -> Level 2: Section ReentrantLock -> Level 3: DataStore.enrollments monitor.
+     * Level 1: Student monitor -> Level 2: Section ReentrantLock.
+     * DataStore collections and Student.currentEnrollments are backed by thread-safe CopyOnWriteArrayList.
      * Because locks are always acquired in this fixed order across disjoint types, circular wait is impossible.
      */
     public Enrollment enroll(Student student, Section section) {
@@ -68,9 +69,7 @@ public class EnrollmentManager {
                 );
 
                 student.getCurrentEnrollments().add(enrollment);
-                synchronized (dataStore.getEnrollments()) {
-                    dataStore.getEnrollments().add(enrollment);
-                }
+                dataStore.getEnrollments().add(enrollment);
                 return enrollment;
             } finally {
                 sectionLock.unlock();
@@ -81,7 +80,8 @@ public class EnrollmentManager {
     /**
      * Deliberately unsynchronized enrollment path for Scenario 1 simulation when synchronization is disabled.
      * Omits Student and Section locks so concurrent check-then-act and read-modify-write race conditions
-     * (over-enrollment beyond quota and lost updates on enrolledCount) become observable.
+     * (over-enrollment beyond quota and lost updates on enrolledCount) become observable, while DataStore's
+     * thread-safe CopyOnWriteArrayList prevents internal array corruption.
      */
     public Enrollment enrollUnsynchronized(Student student, Section section) {
         Objects.requireNonNull(student, "student cannot be null");
@@ -116,18 +116,14 @@ public class EnrollmentManager {
         Thread.yield();
         section.setEnrolledCount(observedCount + 1);
 
-        synchronized (student) {
-            student.getCurrentEnrollments().add(enrollment);
-        }
-        synchronized (dataStore.getEnrollments()) {
-            dataStore.getEnrollments().add(enrollment);
-        }
+        student.getCurrentEnrollments().add(enrollment);
+        dataStore.getEnrollments().add(enrollment);
         return enrollment;
     }
 
     /**
-     * Thread-safe drop using the same hierarchical lock ordering (Student -> Section.lock -> DataStore.enrollments).
-     * Marks the active enrollment as DROPPED and decrements enrolledCount.
+     * Thread-safe drop using the same hierarchical lock ordering (Student -> Section.lock).
+     * Marks the active enrollment as DROPPED (volatile status) and decrements enrolledCount.
      */
     public void drop(Student student, Section section) {
         Objects.requireNonNull(student, "student cannot be null");
@@ -140,6 +136,9 @@ public class EnrollmentManager {
             ReentrantLock sectionLock = section.getLock();
             sectionLock.lock();
             try {
+                // Re-verify inside lock to eliminate TOCTOU race if section was concurrently deleted
+                verifySectionExists(section);
+
                 Enrollment activeEnrollment = findActiveEnrollment(student, section);
                 if (activeEnrollment == null) {
                     throw new EnrollmentException(
@@ -147,9 +146,7 @@ public class EnrollmentManager {
                                     + " has no active enrollment in section " + section.getSectionId());
                 }
 
-                synchronized (dataStore.getEnrollments()) {
-                    activeEnrollment.setStatus(EnrollmentStatus.DROPPED);
-                }
+                activeEnrollment.setStatus(EnrollmentStatus.DROPPED);
                 section.setEnrolledCount(Math.max(0, section.getEnrolledCount() - 1));
             } finally {
                 sectionLock.unlock();

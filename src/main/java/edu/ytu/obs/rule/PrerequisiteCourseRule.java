@@ -9,7 +9,7 @@ import edu.ytu.obs.model.Student;
 
 import java.util.Objects;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented prerequisite check, duplicate ACTIVE block, and repeat-course support
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified prerequisite passing check, duplicate ACTIVE block, and repeat-course eligibility
 public class PrerequisiteCourseRule implements EnrollmentRule {
 
     @Override

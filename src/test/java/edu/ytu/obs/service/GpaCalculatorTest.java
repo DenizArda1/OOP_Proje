@@ -3,12 +3,17 @@ package edu.ytu.obs.service;
 import edu.ytu.obs.model.Course;
 import edu.ytu.obs.model.LetterGrade;
 import edu.ytu.obs.model.Transcript;
+import edu.ytu.obs.model.TranscriptEntry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import java.util.ArrayList;
+import java.util.List;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented human-selected test inputs and expected GPA/credit assertions
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Added defect-driven test verifying TranscriptEntry immutability and null-element rejection after code review
 class GpaCalculatorTest {
 
     private GpaCalculator gpaCalculator;
@@ -61,5 +66,24 @@ class GpaCalculatorTest {
 
         assertEquals(3, gpaCalculator.calculateTotalCredits(transcript));
         assertEquals(3.5, gpaCalculator.calculateGpa(transcript), 0.0001);
+    }
+
+    @Test
+    void transcript_nullEntryAndExternalListMutation_rejectedAndEncapsulated() {
+        // Defect-driven test added after review: verifies TranscriptEntry rejects null and setEntries makes a validated copy
+        Course math = new Course("MAT1071", "Calculus I", 4, 1);
+        assertThrows(NullPointerException.class, () -> new TranscriptEntry(math, null));
+
+        List<TranscriptEntry> externalList = new ArrayList<>();
+        externalList.add(new TranscriptEntry(math, LetterGrade.CC));
+        transcript.setEntries(externalList);
+
+        // Mutating caller's external list must not alter internal transcript state
+        externalList.add(new TranscriptEntry(math, LetterGrade.AA));
+        assertEquals(2.0, gpaCalculator.calculateGpa(transcript), 0.0001);
+
+        List<TranscriptEntry> listWithNull = new ArrayList<>();
+        listWithNull.add(null);
+        assertThrows(NullPointerException.class, () -> transcript.setEntries(listWithNull));
     }
 }

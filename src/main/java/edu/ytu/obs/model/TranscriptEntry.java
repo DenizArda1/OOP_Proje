@@ -1,28 +1,22 @@
 package edu.ytu.obs.model;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
+import java.util.Objects;
+
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Corrected after review: made TranscriptEntry immutable (final fields, removed setters) and added non-null checks to protect transcript grade history from external tampering
 public class TranscriptEntry {
-    private Course course;
-    private LetterGrade grade;
+    private final Course course;
+    private final LetterGrade grade;
 
     public TranscriptEntry(Course course, LetterGrade grade) {
-        this.course = course;
-        this.grade = grade;
+        this.course = Objects.requireNonNull(course, "course cannot be null");
+        this.grade = Objects.requireNonNull(grade, "grade cannot be null");
     }
 
     public Course getCourse() {
         return course;
     }
 
-    public void setCourse(Course course) {
-        this.course = course;
-    }
-
     public LetterGrade getGrade() {
         return grade;
-    }
-
-    public void setGrade(LetterGrade grade) {
-        this.grade = grade;
     }
 }

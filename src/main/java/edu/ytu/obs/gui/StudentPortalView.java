@@ -6,7 +6,7 @@ import edu.ytu.obs.service.EnrollmentManager;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Plug-and-play TabPane integrating Kisi 1's 3 screens for Student Login
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified TabPane integration and live timetable refresh callback
 public class StudentPortalView extends TabPane {
 
     private final CourseSearchView courseSearchView;

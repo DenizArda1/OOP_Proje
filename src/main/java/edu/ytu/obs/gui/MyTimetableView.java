@@ -30,7 +30,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Weekly timetable grid (08:00-18:00) with yellow conflict highlighting
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified 08:00-18:00 weekly grid rendering and yellow conflict cells
 public class MyTimetableView extends BorderPane {
 
     private static final int START_HOUR = 8;

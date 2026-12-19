@@ -106,8 +106,8 @@ classDiagram
 
     class TimeSlot {
         -DayOfWeek day
-        -int startHour
-        -int endHour
+        -LocalTime startHour
+        -LocalTime endHour
         +overlapsWith(TimeSlot other) boolean
     }
 
@@ -151,13 +151,13 @@ classDiagram
 
     %% ==================== CENTRAL DATA & PERSISTENCE ====================
     class DataStore {
-        -List~Course~ courses
-        -List~Section~ sections
-        -List~Classroom~ classrooms
-        -List~Semester~ semesters
-        -List~Student~ students
-        -List~Staff~ staffMembers
-        -List~Enrollment~ enrollments
+        -CopyOnWriteArrayList~Course~ courses
+        -CopyOnWriteArrayList~Section~ sections
+        -CopyOnWriteArrayList~Classroom~ classrooms
+        -CopyOnWriteArrayList~Semester~ semesters
+        -CopyOnWriteArrayList~Student~ students
+        -CopyOnWriteArrayList~Staff~ staffMembers
+        -CopyOnWriteArrayList~Enrollment~ enrollments
     }
 
     class FilePersistenceManager {

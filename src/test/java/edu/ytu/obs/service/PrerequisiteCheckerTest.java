@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Implemented 5 human-selected boundary & eligibility test cases
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Added defect-driven test blocking Student year > 4 after code review of Student & YearRule
 class PrerequisiteCheckerTest {
 
     private PrerequisiteChecker prerequisiteChecker;
@@ -110,6 +110,16 @@ class PrerequisiteCheckerTest {
         Section upperYearSection = new Section("BLM3011-1", upperYearCourse, openSemester, "Dr. Korkmaz", 45);
 
         assertDoesNotThrow(() -> prerequisiteChecker.checkEligibility(student, upperYearSection));
+    }
+
+    @Test
+    void studentYear_aboveMaxUndergraduateYear_throwsIllegalArgumentException() {
+        // Defect-driven test added after review: AI initially omitted upper year bound (> 4), allowing YearRule bypass
+        assertThrows(IllegalArgumentException.class,
+                () -> new Student("22011999", "Invalid", "Year", "1234", 5));
+
+        Student validStudent = new Student("22011006", "Valid", "Student", "1234", 4);
+        assertThrows(IllegalArgumentException.class, () -> validStudent.setYear(99));
     }
 
     private void enrollActively(Student student, Course course, String sectionId) {
