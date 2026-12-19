@@ -6,6 +6,10 @@ import java.util.Objects;
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
 // AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 18.12.2026 — LocalTime start/end (Berrak's decision), start-before-end validation, overlapsWith (back-to-back slots do not overlap), toString
 public class TimeSlot {
+    // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — Corrected after review: lessons must lie within 08:00-18:00, the range the timetable screen shows
+    public static final LocalTime EARLIEST_START = LocalTime.of(8, 0);
+    public static final LocalTime LATEST_END = LocalTime.of(18, 0);
+
     private DayOfWeek day;
     private LocalTime startHour;
     private LocalTime endHour;
@@ -21,6 +25,10 @@ public class TimeSlot {
         if (!start.isBefore(end)) {
             throw new IllegalArgumentException(
                     "startHour must be before endHour: " + start + " - " + end);
+        }
+        if (start.isBefore(EARLIEST_START) || end.isAfter(LATEST_END)) {
+            throw new IllegalArgumentException("time slot must lie within "
+                    + EARLIEST_START + "-" + LATEST_END + ": " + start + " - " + end);
         }
     }
 

@@ -17,6 +17,31 @@ class TimeSlotTest {
         return new TimeSlot(day, LocalTime.parse(start), LocalTime.parse(end));
     }
 
+    // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — Corrected after review: added the 08:00-18:00 range tests (up to overlapsWith_oneHourShared_returnsTrue)
+    @Test
+    void constructor_startBefore0800_isRejected() {
+        assertThrows(IllegalArgumentException.class, () -> slot(DayOfWeek.MON, "07:00", "09:00"));
+    }
+
+    @Test
+    void constructor_endAfter1800_isRejected() {
+        assertThrows(IllegalArgumentException.class, () -> slot(DayOfWeek.MON, "17:00", "18:30"));
+    }
+
+    @Test
+    void constructor_exactly0800To1800_isAccepted() {
+        TimeSlot fullDay = slot(DayOfWeek.FRI, "08:00", "18:00");
+        assertEquals(LocalTime.of(8, 0), fullDay.getStartHour());
+        assertEquals(LocalTime.of(18, 0), fullDay.getEndHour());
+    }
+
+    @Test
+    void setEndHour_after1800_isRejectedAndKeepsOldValue() {
+        TimeSlot slot = slot(DayOfWeek.MON, "16:00", "17:00");
+        assertThrows(IllegalArgumentException.class, () -> slot.setEndHour(LocalTime.of(19, 0)));
+        assertEquals(LocalTime.of(17, 0), slot.getEndHour());
+    }
+
     @Test
     void overlapsWith_oneHourShared_returnsTrue() {
         TimeSlot a = slot(DayOfWeek.MON, "09:00", "11:00");
