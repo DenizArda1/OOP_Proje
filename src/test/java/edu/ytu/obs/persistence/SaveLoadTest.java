@@ -1,0 +1,321 @@
+package edu.ytu.obs.persistence;
+
+import edu.ytu.obs.model.Classroom;
+import edu.ytu.obs.model.Course;
+import edu.ytu.obs.model.DayOfWeek;
+import edu.ytu.obs.model.Enrollment;
+import edu.ytu.obs.model.EnrollmentStatus;
+import edu.ytu.obs.model.LetterGrade;
+import edu.ytu.obs.model.Section;
+import edu.ytu.obs.model.Semester;
+import edu.ytu.obs.model.Staff;
+import edu.ytu.obs.model.Student;
+import edu.ytu.obs.model.TimeSlot;
+import edu.ytu.obs.service.PasswordHasher;
+import edu.ytu.obs.service.SectionManager;
+import edu.ytu.obs.service.TimetableConflictChecker;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — saveAll/loadAll tests selected by Berrak Başak
+class SaveLoadTest {
+
+    private static final LocalDateTime ENROLLED_AT = LocalDateTime.of(2026, 12, 1, 10, 30);
+
+    @TempDir
+    Path tempDir;
+
+    private final FilePersistenceManager files = FilePersistenceManager.getInstance();
+    private Path dir;
+    private DataStore store;
+    private SectionManager manager;
+    private Course math;
+    private Course oop;
+    private Semester fall;
+    private Classroom d101;
+    private Section sectionA;
+    private Student ali;
+
+    private final CountDownLatch release = new CountDownLatch(1);
+
+    @BeforeEach
+    void setUp() {
+        dir = tempDir.resolve("data");
+        store = new DataStore();
+        manager = new SectionManager(store, new TimetableConflictChecker());
+        math = manager.createCourse("MAT1071", "Calculus", 5, 1);
+        oop = manager.createCourse("BLM2012", "Object Oriented Programming", 4, 2);
+        oop.addPrerequisite(math);
+        fall = new Semester("2026-2027 Fall", LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30));
+        store.getSemesters().add(fall);
+        d101 = manager.createClassroom("D101", 60, "EEF");
+
+        sectionA = manager.createSection("A", oop, fall, "Ayse Hoca", 30);
+        Section slots = new Section("A", oop, fall, "Ayse Hoca", 30);
+        slots.setTimeSlots(List.of(new TimeSlot(DayOfWeek.MON, LocalTime.of(9, 0), LocalTime.of(11, 0)),
+                new TimeSlot(DayOfWeek.WED, LocalTime.of(13, 0), LocalTime.of(14, 0))));
+        manager.updateSection(slots);
+        manager.assignClassroom(sectionA, d101);
+
+        ali = new Student("22011001", "Ali", "Veli", PasswordHasher.hash("secret"), 2);
+        store.getStudents().add(ali);
+        ali.getTranscript().addCourseGrade(math, LetterGrade.BB);
+        store.getStaffMembers().add(new Staff("admin", "Admin", "User", PasswordHasher.hash("1234"), "Student Affairs"));
+        enroll("E1", ali, sectionA, EnrollmentStatus.ACTIVE);
+    }
+
+    @AfterEach
+    void releaseSave() {
+        release.countDown();
+    }
+
+    private Enrollment enroll(String id, Student student, Section section, EnrollmentStatus status) {
+        Enrollment enrollment = new Enrollment(id, student, section, ENROLLED_AT, status);
+        student.getCurrentEnrollments().add(enrollment);
+        store.getEnrollments().add(enrollment);
+        if (status == EnrollmentStatus.ACTIVE) {
+            section.setEnrolledCount(section.getEnrolledCount() + 1);
+        }
+        return enrollment;
+    }
+
+    private DataStore saveAndLoad() {
+        files.saveAll(store, dir);
+        DataStore loaded = new DataStore();
+        LoadResult result = files.loadAll(loaded, dir);
+        assertEquals(0, result.rejectedRows());
+        assertFalse(result.initialDataCreated());
+        return loaded;
+    }
+
+    private static Section section(DataStore store, String id) {
+        return store.getSections().stream().filter(s -> s.getSectionId().equals(id)).findFirst().orElseThrow();
+    }
+
+    private static Course course(DataStore store, String code) {
+        return store.getCourses().stream().filter(c -> c.getCourseCode().equals(code)).findFirst().orElseThrow();
+    }
+
+    private void append(String file, String line) throws Exception {
+        Files.writeString(dir.resolve(file), line + "\r\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+    }
+
+    @Test
+    void saveThenLoad_restoresEveryObject() {
+        DataStore loaded = saveAndLoad();
+
+        Course loadedOop = course(loaded, "BLM2012");
+        assertEquals("Object Oriented Programming", loadedOop.getTitle());
+        assertEquals(4, loadedOop.getCredits());
+        assertEquals(2, loadedOop.getTargetYear());
+        assertEquals(List.of("MAT1071"), loadedOop.getPrerequisites().stream().map(Course::getCourseCode).toList());
+
+        Semester loadedFall = loaded.getSemesters().get(0);
+        assertEquals("2026-2027 Fall", loadedFall.getName());
+        assertEquals(LocalDate.of(2026, 9, 1), loadedFall.getRegistrationStart());
+        assertEquals(LocalDate.of(2026, 9, 30), loadedFall.getRegistrationEnd());
+
+        Classroom room = loaded.getClassrooms().get(0);
+        assertEquals("D101", room.getRoomId());
+        assertEquals("EEF", room.getBuilding());
+        assertEquals(60, room.getCapacity());
+
+        Section a = section(loaded, "A");
+        assertEquals("Ayse Hoca", a.getInstructorName());
+        assertEquals(30, a.getQuota());
+        assertEquals(sectionA.getTimeSlots(), a.getTimeSlots());
+        assertEquals("D101", a.getClassroom().getRoomId());
+
+        Student student = loaded.getStudents().get(0);
+        assertEquals("22011001", student.getStudentId());
+        assertEquals("Ali", student.getName());
+        assertEquals("Veli", student.getSurname());
+        assertEquals(2, student.getYear());
+        assertTrue(PasswordHasher.matches("secret", student.getPassword()));
+        assertEquals(LetterGrade.BB, student.getTranscript().getLatestGradesByCourse().get(course(loaded, "MAT1071")));
+
+        Staff staff = loaded.getStaffMembers().get(0);
+        assertEquals("admin", staff.getId());
+        assertEquals("Student Affairs", staff.getTitle());
+
+        Enrollment enrollment = loaded.getEnrollments().get(0);
+        assertEquals("E1", enrollment.getEnrollmentId());
+        assertEquals(EnrollmentStatus.ACTIVE, enrollment.getStatus());
+        assertEquals(ENROLLED_AT, enrollment.getDateOfEnrollment());
+    }
+
+    @Test
+    void enrolledCount_isCountedFromActiveEnrollments() {
+        Student veli = new Student("22011002", "Veli", "Ali", PasswordHasher.hash("x"), 2);
+        store.getStudents().add(veli);
+        enroll("E2", veli, sectionA, EnrollmentStatus.DROPPED);
+        sectionA.setEnrolledCount(99);
+
+        DataStore loaded = saveAndLoad();
+
+        assertEquals(1, section(loaded, "A").getEnrolledCount());
+        assertEquals(2, loaded.getEnrollments().size());
+    }
+
+    @Test
+    void loadedLinks_pointToTheRegisteredObjects() {
+        DataStore loaded = saveAndLoad();
+
+        Section a = section(loaded, "A");
+        Enrollment enrollment = loaded.getEnrollments().get(0);
+        assertSame(course(loaded, "BLM2012"), a.getCourse());
+        assertSame(course(loaded, "MAT1071"), course(loaded, "BLM2012").getPrerequisites().get(0));
+        assertSame(loaded.getClassrooms().get(0), a.getClassroom());
+        assertSame(loaded.getSemesters().get(0), a.getSemester());
+        assertSame(a, enrollment.getSection());
+        assertSame(loaded.getStudents().get(0), enrollment.getStudent());
+        assertSame(enrollment, loaded.getStudents().get(0).getCurrentEnrollments().get(0));
+    }
+
+    @Test
+    void deletedSection_enrollmentsAreNotSaved_evenIfTheIdIsReused() {
+        manager.deleteSection("A");
+        manager.createSection("A", oop, fall, "New Hoca", 20);
+
+        DataStore loaded = saveAndLoad();
+
+        assertEquals("New Hoca", section(loaded, "A").getInstructorName());
+        assertTrue(loaded.getEnrollments().isEmpty());
+        assertTrue(loaded.getStudents().get(0).getCurrentEnrollments().isEmpty());
+        assertEquals(0, section(loaded, "A").getEnrolledCount());
+    }
+
+    @Test
+    void fieldWithCommaQuoteAndLineBreak_survivesSaveAndLoad() {
+        String title = "Programming, \"Lab\"\nPart 2";
+        manager.createCourse("BLM2013", title, 2, 2);
+
+        DataStore loaded = saveAndLoad();
+
+        assertEquals(title, course(loaded, "BLM2013").getTitle());
+    }
+
+    @Test
+    void brokenRow_isRejected_withRowsThatDependOnIt() throws Exception {
+        files.saveAll(store, dir);
+        append(DataFiles.SECTIONS, "B,NO1000,2026-2027 Fall,X,10,,,");
+        append(DataFiles.ENROLLMENTS, "E9,22011001,B,2026-12-01T10:30,ACTIVE");
+
+        DataStore loaded = new DataStore();
+        LoadResult result = files.loadAll(loaded, dir);
+
+        assertEquals(2, result.rejectedRows());
+        assertEquals(1, loaded.getSections().size());
+        assertEquals(1, loaded.getEnrollments().size());
+        List<String> rejectedLines = Files.readAllLines(dir.resolve(FilePersistenceManager.REJECTED));
+        assertEquals(3, rejectedLines.size());
+        assertTrue(rejectedLines.get(1).contains("unknown course NO1000"));
+        assertTrue(rejectedLines.get(2).contains("unknown section B"));
+
+        // the next save keeps rejected.csv
+        files.saveAll(loaded, dir);
+        assertTrue(Files.exists(dir.resolve(FilePersistenceManager.REJECTED)));
+    }
+
+    @Test
+    void unfinishedTemporaryFolder_isIgnored() throws Exception {
+        files.saveAll(store, dir);
+        Path tmp = tempDir.resolve("data.tmp");
+        Files.createDirectories(tmp);
+        Files.writeString(tmp.resolve(DataFiles.SECTIONS), "garbage");
+
+        DataStore loaded = new DataStore();
+        assertEquals(0, files.loadAll(loaded, dir).rejectedRows());
+
+        assertEquals(1, loaded.getSections().size());
+        assertFalse(Files.exists(tmp));
+    }
+
+    @Test
+    void missingDataFolder_isRecoveredFromTheOldFolder() throws Exception {
+        files.saveAll(store, dir);
+        // a crash right after "data -> data.old", before "data.tmp -> data"
+        Files.move(dir, tempDir.resolve("data.old"));
+        Files.createDirectories(tempDir.resolve("data.tmp"));
+
+        DataStore loaded = new DataStore();
+        LoadResult result = files.loadAll(loaded, dir);
+
+        assertFalse(result.initialDataCreated());
+        assertEquals("A", loaded.getSections().get(0).getSectionId());
+        assertTrue(Files.exists(dir));
+        assertFalse(Files.exists(tempDir.resolve("data.old")));
+    }
+
+    @Test
+    void noDataFolder_createsInitialDataAndSavesIt() {
+        DataStore first = new DataStore();
+        LoadResult result = files.loadAll(first, dir);
+
+        assertTrue(result.initialDataCreated());
+        assertEquals(1, first.getStaffMembers().size());
+        assertEquals(4, first.getStudents().size());
+        for (Student s : first.getStudents()) {
+            assertTrue(PasswordHasher.matches(InitialData.INITIAL_PASSWORD, s.getPassword()));
+        }
+        assertTrue(PasswordHasher.matches(InitialData.INITIAL_PASSWORD, first.getStaffMembers().get(0).getPassword()));
+        assertTrue(first.getSemesters().get(0).isRegistrationOpen());
+        assertTrue(Files.exists(dir.resolve(DataFiles.STUDENTS)));
+
+        DataStore second = new DataStore();
+        LoadResult again = files.loadAll(second, dir);
+        assertFalse(again.initialDataCreated());
+        assertEquals(4, second.getStudents().size());
+        assertEquals(first.getSemesters().get(0).getRegistrationStart(),
+                second.getSemesters().get(0).getRegistrationStart());
+    }
+
+    @Test
+    void secondSave_waitsForTheFirst() throws Exception {
+        CountDownLatch snapshotTaken = new CountDownLatch(1);
+        CompletableFuture<Void> first = CompletableFuture.runAsync(() -> files.save(store, dir, () -> {
+            snapshotTaken.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        assertTrue(snapshotTaken.await(5, TimeUnit.SECONDS));
+
+        CompletableFuture<Void> second = CompletableFuture.runAsync(() -> files.saveAll(store, dir));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!files.hasQueuedSave() && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertTrue(files.hasQueuedSave());
+        assertFalse(second.isDone());
+
+        release.countDown();
+        first.get(5, TimeUnit.SECONDS);
+        second.get(5, TimeUnit.SECONDS);
+        DataStore loaded = new DataStore();
+        assertEquals(0, files.loadAll(loaded, dir).rejectedRows());
+        assertEquals(1, loaded.getSections().size());
+        assertEquals("D101", loaded.getSections().get(0).getClassroom().getRoomId());
+    }
+}
