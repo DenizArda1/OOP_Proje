@@ -15,7 +15,7 @@ import javafx.scene.layout.VBox;
 
 import java.util.function.Consumer;
 
-// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — login screen: staff first, then students, password checked with PasswordHasher
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — login screen: staff first, then students, password checked with PasswordHasher; UI texts translated to English
 public class LoginView extends VBox {
 
     public LoginView(DataStore store, Consumer<Student> onStudent, Consumer<Staff> onStaff) {
@@ -23,13 +23,13 @@ public class LoginView extends VBox {
         setSpacing(12);
         setPadding(new Insets(24));
 
-        Label title = new Label("BLM2012 Ders Kayıt Sistemi — Giriş");
+        Label title = new Label("BLM2012 Course Registration System — Login");
         title.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
 
         TextField idField = new TextField();
-        idField.setPromptText("Öğrenci no veya personel kimliği");
+        idField.setPromptText("Student number or staff ID");
         PasswordField passwordField = new PasswordField();
-        passwordField.setPromptText("Şifre");
+        passwordField.setPromptText("Password");
         Label message = new Label();
         message.setStyle("-fx-text-fill: #b00020;");
 
@@ -37,10 +37,10 @@ public class LoginView extends VBox {
         form.setHgap(8);
         form.setVgap(8);
         form.setAlignment(Pos.CENTER);
-        form.addRow(0, new Label("Kimlik:"), idField);
-        form.addRow(1, new Label("Şifre:"), passwordField);
+        form.addRow(0, new Label("ID:"), idField);
+        form.addRow(1, new Label("Password:"), passwordField);
 
-        Button login = new Button("Giriş");
+        Button login = new Button("Log in");
         login.setDefaultButton(true);
         login.setOnAction(event -> {
             String id = idField.getText().trim();
@@ -60,7 +60,7 @@ public class LoginView extends VBox {
                 }
             }
             // The same message for an unknown ID and a wrong password, so IDs cannot be guessed.
-            message.setText("Kimlik veya şifre hatalı.");
+            message.setText("Incorrect ID or password.");
         });
 
         getChildren().addAll(title, form, login, message);

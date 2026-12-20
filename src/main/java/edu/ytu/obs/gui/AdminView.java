@@ -39,7 +39,7 @@ import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — admin screen: courses, sections, classrooms, registration period and asynchronous report
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — admin screen: courses, sections, classrooms, registration period and asynchronous report; UI texts translated to English
 // Every change goes through SectionManager; the screen never calls setters on registered objects.
 public class AdminView extends TabPane {
     private final DataStore store;
@@ -62,11 +62,11 @@ public class AdminView extends TabPane {
         this.reportGenerator = reportGenerator;
         setTabClosingPolicy(TabClosingPolicy.UNAVAILABLE);
         getTabs().addAll(
-                new Tab("Dersler", coursesTab()),
-                new Tab("Şubeler", sectionsTab()),
-                new Tab("Derslikler", classroomsTab()),
-                new Tab("Kayıt Dönemi", registrationTab()),
-                new Tab("Rapor", reportTab()));
+                new Tab("Courses", coursesTab()),
+                new Tab("Sections", sectionsTab()),
+                new Tab("Classrooms", classroomsTab()),
+                new Tab("Registration Period", registrationTab()),
+                new Tab("Report", reportTab()));
         getSelectionModel().selectedItemProperty().addListener((obs, old, now) -> refresh());
         refresh();
     }
@@ -75,17 +75,17 @@ public class AdminView extends TabPane {
 
     private Node coursesTab() {
         TableView<Course> table = table(courses);
-        column(table, "Kod", Course::getCourseCode);
-        column(table, "Ad", Course::getTitle);
-        column(table, "Kredi", c -> String.valueOf(c.getCredits()));
-        column(table, "Sınıf", c -> String.valueOf(c.getTargetYear()));
-        column(table, "Önkoşullar", c -> c.getPrerequisites().stream()
+        column(table, "Code", Course::getCourseCode);
+        column(table, "Title", Course::getTitle);
+        column(table, "Credits", c -> String.valueOf(c.getCredits()));
+        column(table, "Year", c -> String.valueOf(c.getTargetYear()));
+        column(table, "Prerequisites", c -> c.getPrerequisites().stream()
                 .map(Course::getCourseCode).collect(Collectors.joining(", ")));
 
-        TextField code = field("Kod (BLM2012)");
-        TextField title = field("Ad");
-        TextField credits = field("Kredi");
-        TextField year = field("Hedef sınıf (1-4)");
+        TextField code = field("Code (BLM2012)");
+        TextField title = field("Title");
+        TextField credits = field("Credits");
+        TextField year = field("Target year (1-4)");
         table.getSelectionModel().selectedItemProperty().addListener((obs, old, c) -> {
             if (c != null) {
                 code.setText(c.getCourseCode());
@@ -94,17 +94,17 @@ public class AdminView extends TabPane {
                 year.setText(String.valueOf(c.getTargetYear()));
             }
         });
-        ComboBox<Course> prerequisite = combo(courses, Course::getCourseCode, "Önkoşul");
+        ComboBox<Course> prerequisite = combo(courses, Course::getCourseCode, "Prerequisite");
 
-        Button add = button("Ekle", () -> manager.createCourse(code.getText().trim(), title.getText().trim(),
-                number(credits, "Kredi"), number(year, "Hedef sınıf")));
-        Button update = button("Seçiliyi güncelle", () -> {
-            Course target = selected(table, "ders");
-            sameKey(code, target.getCourseCode(), "Ders kodu");
-            manager.updateCourse(target, title.getText().trim(), number(credits, "Kredi"), number(year, "Hedef sınıf"));
+        Button add = button("Add", () -> manager.createCourse(code.getText().trim(), title.getText().trim(),
+                number(credits, "Credits"), number(year, "Target year")));
+        Button update = button("Update selected", () -> {
+            Course target = selected(table, "course");
+            sameKey(code, target.getCourseCode(), "Course code");
+            manager.updateCourse(target, title.getText().trim(), number(credits, "Credits"), number(year, "Target year"));
         });
-        Button addPrerequisite = button("Seçiliye önkoşul ekle",
-                () -> manager.addPrerequisite(selected(table, "ders"), chosen(prerequisite, "önkoşul")));
+        Button addPrerequisite = button("Add prerequisite to selected",
+                () -> manager.addPrerequisite(selected(table, "course"), chosen(prerequisite, "prerequisite")));
 
         return page(table, row(code, title, credits, year, add, update), row(prerequisite, addPrerequisite));
     }
@@ -113,20 +113,20 @@ public class AdminView extends TabPane {
 
     private Node sectionsTab() {
         TableView<Section> table = table(sections);
-        column(table, "Şube", Section::getSectionId);
-        column(table, "Ders", s -> s.getCourse().getCourseCode());
-        column(table, "Dönem", s -> s.getSemester().getName());
-        column(table, "Hoca", s -> s.getInstructorName() == null ? "" : s.getInstructorName());
-        column(table, "Kayıtlı / Kota", s -> s.getEnrolledCount() + " / " + s.getQuota());
-        column(table, "Derslik", s -> roomText(s.getClassroom()));
-        column(table, "Saatler", s -> slotsText(s.getTimeSlots()));
+        column(table, "Section", Section::getSectionId);
+        column(table, "Course", s -> s.getCourse().getCourseCode());
+        column(table, "Semester", s -> s.getSemester().getName());
+        column(table, "Instructor", s -> s.getInstructorName() == null ? "" : s.getInstructorName());
+        column(table, "Enrolled / Quota", s -> s.getEnrolledCount() + " / " + s.getQuota());
+        column(table, "Classroom", s -> roomText(s.getClassroom()));
+        column(table, "Time slots", s -> slotsText(s.getTimeSlots()));
 
-        TextField id = field("Şube kimliği (BLM2012-1)");
-        ComboBox<Course> course = combo(courses, Course::getCourseCode, "Ders");
-        ComboBox<Semester> semester = combo(semesters, Semester::getName, "Dönem");
-        TextField instructor = field("Hoca");
-        TextField quota = field("Kota");
-        TextField slots = field("Saatler: MON 09:00-11:00; WED 13:00-14:00");
+        TextField id = field("Section ID (BLM2012-1)");
+        ComboBox<Course> course = combo(courses, Course::getCourseCode, "Course");
+        ComboBox<Semester> semester = combo(semesters, Semester::getName, "Semester");
+        TextField instructor = field("Instructor");
+        TextField quota = field("Quota");
+        TextField slots = field("Time slots: MON 09:00-11:00; WED 13:00-14:00");
         slots.setPrefColumnCount(28);
         table.getSelectionModel().selectedItemProperty().addListener((obs, old, s) -> {
             if (s != null) {
@@ -138,9 +138,9 @@ public class AdminView extends TabPane {
                 slots.setText(slotsText(s.getTimeSlots()));
             }
         });
-        ComboBox<Classroom> room = combo(classrooms, AdminView::roomText, "Derslik");
+        ComboBox<Classroom> room = combo(classrooms, AdminView::roomText, "Classroom");
 
-        Button add = button("Ekle", () -> {
+        Button add = button("Add", () -> {
             // Everything is read first, so a typing mistake does not leave a half-made section.
             List<TimeSlot> parsed = parseSlots(slots.getText());
             Section request = request(id.getText().trim(), course, semester, instructor, quota, parsed);
@@ -156,21 +156,21 @@ public class AdminView extends TabPane {
                 }
             }
         });
-        Button update = button("Seçiliyi güncelle", () -> {
-            Section target = selected(table, "şube");
-            sameKey(id, target.getSectionId(), "Şube kimliği");
+        Button update = button("Update selected", () -> {
+            Section target = selected(table, "section");
+            sameKey(id, target.getSectionId(), "Section ID");
             manager.updateSection(request(target.getSectionId(), course, semester, instructor, quota,
                     parseSlots(slots.getText())));
         });
-        Button delete = button("Seçiliyi sil", () -> {
-            Section target = selected(table, "şube");
-            if (confirm(target.getSectionId() + " silinsin mi? Etkin kayıtları bırakılmış sayılır.")) {
+        Button delete = button("Delete selected", () -> {
+            Section target = selected(table, "section");
+            if (confirm(target.getSectionId() + " will be deleted. Active enrollments will be treated as dropped. Continue?")) {
                 List<Enrollment> dropped = manager.deleteSection(target.getSectionId());
-                info(target.getSectionId() + " silindi; " + dropped.size() + " kayıt bırakıldı.");
+                info(target.getSectionId() + " deleted; " + dropped.size() + " enrollment(s) dropped.");
             }
         });
-        Button assign = button("Seçiliye derslik ata",
-                () -> manager.assignClassroom(selected(table, "şube"), chosen(room, "derslik")));
+        Button assign = button("Assign classroom to selected",
+                () -> manager.assignClassroom(selected(table, "section"), chosen(room, "classroom")));
 
         return page(table, row(id, course, semester, instructor, quota),
                 row(slots, add, update, delete), row(room, assign));
@@ -180,8 +180,8 @@ public class AdminView extends TabPane {
     private static Section request(String id, ComboBox<Course> course, ComboBox<Semester> semester,
                                    TextField instructor, TextField quota, List<TimeSlot> slots) {
         String name = instructor.getText().trim();
-        Section request = new Section(id, chosen(course, "ders"), chosen(semester, "dönem"),
-                name.isEmpty() ? null : name, number(quota, "Kota"));
+        Section request = new Section(id, chosen(course, "course"), chosen(semester, "semester"),
+                name.isEmpty() ? null : name, number(quota, "Quota"));
         request.setTimeSlots(slots);
         return request;
     }
@@ -200,13 +200,13 @@ public class AdminView extends TabPane {
 
     private Node classroomsTab() {
         TableView<Classroom> table = table(classrooms);
-        column(table, "Oda", Classroom::getRoomId);
-        column(table, "Bina", Classroom::getBuilding);
-        column(table, "Kapasite", c -> String.valueOf(c.getCapacity()));
+        column(table, "Room", Classroom::getRoomId);
+        column(table, "Building", Classroom::getBuilding);
+        column(table, "Capacity", c -> String.valueOf(c.getCapacity()));
 
-        TextField roomId = field("Oda (D101)");
-        TextField building = field("Bina (EEF)");
-        TextField capacity = field("Kapasite");
+        TextField roomId = field("Room (D101)");
+        TextField building = field("Building (EEF)");
+        TextField capacity = field("Capacity");
         table.getSelectionModel().selectedItemProperty().addListener((obs, old, c) -> {
             if (c != null) {
                 roomId.setText(c.getRoomId());
@@ -215,13 +215,13 @@ public class AdminView extends TabPane {
             }
         });
 
-        Button add = button("Ekle", () -> manager.createClassroom(roomId.getText().trim(),
-                number(capacity, "Kapasite"), building.getText().trim()));
-        Button change = button("Seçilinin kapasitesini değiştir", () -> {
-            Classroom target = selected(table, "derslik");
-            sameKey(roomId, target.getRoomId(), "Oda");
-            sameKey(building, target.getBuilding(), "Bina");
-            manager.changeClassroomCapacity(target, number(capacity, "Kapasite"));
+        Button add = button("Add", () -> manager.createClassroom(roomId.getText().trim(),
+                number(capacity, "Capacity"), building.getText().trim()));
+        Button change = button("Change capacity of selected", () -> {
+            Classroom target = selected(table, "classroom");
+            sameKey(roomId, target.getRoomId(), "Room");
+            sameKey(building, target.getBuilding(), "Building");
+            manager.changeClassroomCapacity(target, number(capacity, "Capacity"));
         });
 
         return page(table, row(roomId, building, capacity, add, change));
@@ -230,15 +230,15 @@ public class AdminView extends TabPane {
     // ---------- registration period ----------
 
     private Node registrationTab() {
-        registrationSemester = combo(semesters, Semester::getName, "Dönem");
+        registrationSemester = combo(semesters, Semester::getName, "Semester");
         registrationSemester.valueProperty().addListener((obs, old, now) -> showRegistrationStatus());
 
-        Button open = button("Kaydı aç (bugünden 30 gün)", () -> {
+        Button open = button("Open registration (30 days from today)", () -> {
             LocalDate today = LocalDate.now();
-            manager.setRegistrationPeriod(chosen(registrationSemester, "dönem"), today, today.plusDays(30));
+            manager.setRegistrationPeriod(chosen(registrationSemester, "semester"), today, today.plusDays(30));
         });
-        Button close = button("Kaydı kapat", () -> {
-            Semester semester = chosen(registrationSemester, "dönem");
+        Button close = button("Close registration", () -> {
+            Semester semester = chosen(registrationSemester, "semester");
             LocalDate yesterday = LocalDate.now().minusDays(1);
             LocalDate start = semester.getRegistrationStart();
             // Ending yesterday closes registration now; the start moves back if it was later.
@@ -254,22 +254,22 @@ public class AdminView extends TabPane {
     private void showRegistrationStatus() {
         Semester s = registrationSemester == null ? null : registrationSemester.getValue();
         if (s == null) {
-            registrationStatus.setText("Bir dönem seçin.");
+            registrationStatus.setText("Select a semester.");
             return;
         }
-        registrationStatus.setText("Kayıt tarihleri: " + s.getRegistrationStart() + " — " + s.getRegistrationEnd()
-                + (s.isRegistrationOpen() ? "  (şu an AÇIK)" : "  (şu an KAPALI)"));
+        registrationStatus.setText("Registration dates: " + s.getRegistrationStart() + " — " + s.getRegistrationEnd()
+                + (s.isRegistrationOpen() ? "  (currently OPEN)" : "  (currently CLOSED)"));
     }
 
     // ---------- report ----------
 
     private Node reportTab() {
-        Label status = new Label("Rapor henüz oluşturulmadı.");
+        Label status = new Label("Report has not been generated yet.");
         TextArea text = new TextArea();
         text.setEditable(false);
         text.setStyle("-fx-font-family: monospace;");
 
-        Button generate = new Button("Rapor oluştur");
+        Button generate = new Button("Generate report");
         generate.setOnAction(event -> {
             pendingReports++;
             status.setText("Preparing report...");
@@ -277,12 +277,12 @@ public class AdminView extends TabPane {
             reportGenerator.generateReportAsync().whenComplete((report, error) -> Platform.runLater(() -> {
                 pendingReports--;
                 if (error != null) {
-                    status.setText("Rapor hazırlanamadı: " + error.getMessage());
+                    status.setText("Report could not be prepared: " + error.getMessage());
                     return;
                 }
                 text.setText(report.toText());
                 status.setText(pendingReports > 0 ? "Preparing report..."
-                        : "Rapor hazır (" + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")) + ")");
+                        : "Report ready (" + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")) + ")");
             }));
         });
 
@@ -325,7 +325,7 @@ public class AdminView extends TabPane {
                 action.run();
             } catch (RuntimeException e) {
                 Alert alert = new Alert(Alert.AlertType.ERROR, e.getMessage(), ButtonType.OK);
-                alert.setHeaderText("İşlem yapılamadı");
+                alert.setHeaderText("Operation failed");
                 alert.showAndWait();
             }
             refresh();
@@ -384,14 +384,14 @@ public class AdminView extends TabPane {
     private static <T> T selected(TableView<T> table, String what) {
         T item = table.getSelectionModel().getSelectedItem();
         if (item == null) {
-            throw new IllegalArgumentException("Önce tablodan bir " + what + " seçin.");
+            throw new IllegalArgumentException("First select a " + what + " in the table.");
         }
         return item;
     }
 
     private static <T> T chosen(ComboBox<T> combo, String what) {
         if (combo.getValue() == null) {
-            throw new IllegalArgumentException("Bir " + what + " seçin.");
+            throw new IllegalArgumentException("Select a " + what + ".");
         }
         return combo.getValue();
     }
@@ -399,8 +399,8 @@ public class AdminView extends TabPane {
     // A code or ID cannot be changed: other records point to it. Stops an edit that would be ignored.
     private static void sameKey(TextField field, String current, String what) {
         if (!field.getText().trim().equals(current)) {
-            throw new IllegalArgumentException(what + " değiştirilemez (" + current
-                    + "). Yeni bir kayıt için Ekle'yi kullanın.");
+            throw new IllegalArgumentException(what + " cannot be changed (" + current
+                    + "). Use Add for a new record.");
         }
     }
 
@@ -408,7 +408,7 @@ public class AdminView extends TabPane {
         try {
             return Integer.parseInt(field.getText().trim());
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(what + " bir tam sayı olmalı: " + field.getText());
+            throw new IllegalArgumentException(what + " must be a whole number: " + field.getText());
         }
     }
 

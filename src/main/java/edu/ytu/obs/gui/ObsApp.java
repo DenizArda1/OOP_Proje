@@ -27,7 +27,7 @@ import javafx.scene.layout.Region;
 import javafx.stage.Stage;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Initial JavaFX Application entry stub
-// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — main window: load at start, auto-save, save on close, login and logout
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — main window: load at start, auto-save, save on close, login and logout; UI texts translated to English
 public class ObsApp extends Application {
     private final DataStore store = new DataStore();
     private final FilePersistenceManager files = FilePersistenceManager.getInstance();
@@ -43,14 +43,14 @@ public class ObsApp extends Application {
         try {
             result = files.loadAll(store);
         } catch (RuntimeException e) {
-            error("Veriler yüklenemedi: " + e.getMessage());
+            error("Data could not be loaded: " + e.getMessage());
             Platform.exit();
             return;
         }
         sectionManager = new SectionManager(store, new TimetableConflictChecker());
         enrollmentManager = new EnrollmentManager(store, new PrerequisiteChecker(), new TimetableConflictChecker());
         reportGenerator = new ReportGenerator(store);
-        files.startAutoSave(store, e -> Platform.runLater(() -> error("Otomatik kayıt yapılamadı: " + e.getMessage())));
+        files.startAutoSave(store, e -> Platform.runLater(() -> error("Auto-save failed: " + e.getMessage())));
 
         scene = new Scene(new Region(), 1100, 700);
         showLogin();
@@ -62,20 +62,20 @@ public class ObsApp extends Application {
                 files.saveAll(store);
             } catch (RuntimeException e) {
                 Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
-                        "Kayıt yapılamadı: " + e.getMessage() + "\nKaydetmeden kapatılsın mı?",
+                        "Save failed: " + e.getMessage() + "\nClose without saving?",
                         ButtonType.YES, ButtonType.NO);
                 alert.setHeaderText(null);
                 if (alert.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) {
                     event.consume();
                     files.startAutoSave(store,
-                            ex -> Platform.runLater(() -> error("Otomatik kayıt yapılamadı: " + ex.getMessage())));
+                            ex -> Platform.runLater(() -> error("Auto-save failed: " + ex.getMessage())));
                 }
             }
         });
         stage.show();
 
         if (result.rejectedRows() > 0) {
-            warning(result.rejectedRows() + " satır okunamadığı için atlandı. Ayrıntılar: data/rejected.csv");
+            warning(result.rejectedRows() + " row(s) could not be read and were skipped. Details: data/rejected.csv");
         }
     }
 
@@ -98,7 +98,7 @@ public class ObsApp extends Application {
         Label name = new Label(user);
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        Button logout = new Button("Çıkış");
+        Button logout = new Button("Log out");
         logout.setOnAction(event -> showLogin());
         HBox bar = new HBox(8, name, gap, logout);
         bar.setAlignment(Pos.CENTER_LEFT);
