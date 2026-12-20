@@ -10,6 +10,7 @@ import edu.ytu.obs.model.Student;
 import edu.ytu.obs.model.TimeSlot;
 import edu.ytu.obs.persistence.DataStore;
 import edu.ytu.obs.service.EnrollmentManager;
+import edu.ytu.obs.service.PasswordHasher;
 import edu.ytu.obs.service.PrerequisiteChecker;
 import edu.ytu.obs.service.TimetableConflictChecker;
 import javafx.application.Application;
@@ -82,7 +83,7 @@ public class Kisi1PreviewApp {
             store.getSections().add(secFull);
             store.getSections().add(secOs);
 
-            Student deniz = new Student("22011001", "Deniz Arda", "Şanal", "1234", 2);
+            Student deniz = new Student("22011001", "Deniz Arda", "Şanal", PasswordHasher.hash("1234"), 2);
             deniz.getTranscript().addCourseGrade(introCs, LetterGrade.AA);
             store.getStudents().add(deniz);
 

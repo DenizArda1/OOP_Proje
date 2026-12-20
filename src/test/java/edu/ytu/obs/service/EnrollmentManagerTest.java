@@ -10,6 +10,7 @@ import edu.ytu.obs.model.Section;
 import edu.ytu.obs.model.Semester;
 import edu.ytu.obs.model.Student;
 import edu.ytu.obs.persistence.DataStore;
+import edu.ytu.obs.persistence.FilePersistenceManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -21,6 +22,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -213,6 +216,64 @@ class EnrollmentManagerTest {
 
         assertFalse(readerFailed.get(), "Concurrent snapshot iteration over DataStore must not fail");
         assertEquals(80, dataStore.getEnrollments().size());
+    }
+
+    @Test
+    void enroll_waitsWhilePersistenceWriteLockIsHeld_andCompletesAfterUnlock() throws InterruptedException {
+        // Proves EnrollmentManager.enroll acquires FilePersistenceManager.getInstance().getRwLock().readLock()
+        Section section = new Section("BLM2012-RW", sampleCourse, openSemester, "Dr. Yildiz", 30);
+        dataStore.getSections().add(section);
+        Student student = new Student("22011099", "Deniz", "Sanal", "hash", 2);
+
+        ReentrantReadWriteLock rwLock =
+                (ReentrantReadWriteLock) FilePersistenceManager.getInstance().getRwLock();
+        CountDownLatch writerAcquired = new CountDownLatch(1);
+        CountDownLatch releaseWriter = new CountDownLatch(1);
+        CountDownLatch enrollDone = new CountDownLatch(1);
+        AtomicBoolean enrollCompleted = new AtomicBoolean(false);
+
+        Thread writerThread = new Thread(() -> {
+            Lock writeLock = rwLock.writeLock();
+            writeLock.lock();
+            try {
+                writerAcquired.countDown();
+                releaseWriter.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                writeLock.unlock();
+            }
+        }, "test-persistence-writer");
+        writerThread.start();
+        assertTrue(writerAcquired.await(5, TimeUnit.SECONDS));
+
+        Thread enrollThread = new Thread(() -> {
+            try {
+                enrollmentManager.enroll(student, section);
+                enrollCompleted.set(true);
+            } finally {
+                enrollDone.countDown();
+            }
+        }, "test-enrolling-student");
+        enrollThread.start();
+
+        // Wait deterministically until enrollThread is queued on the global persistence ReadWriteLock
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (!rwLock.hasQueuedThread(enrollThread) && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+
+        assertTrue(rwLock.hasQueuedThread(enrollThread), "enroll() must wait on persistence readLock while writeLock is held");
+        assertFalse(enrollCompleted.get(), "enroll() must not complete while persistence writeLock is held");
+        assertEquals(0, section.getEnrolledCount());
+
+        // Release writeLock and verify enroll() immediately finishes
+        releaseWriter.countDown();
+        assertTrue(enrollDone.await(5, TimeUnit.SECONDS));
+        writerThread.join(5000);
+
+        assertTrue(enrollCompleted.get());
+        assertEquals(1, section.getEnrolledCount());
     }
 
     private List<Student> createStudents(int count) {

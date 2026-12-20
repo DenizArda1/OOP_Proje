@@ -8,16 +8,18 @@ import edu.ytu.obs.model.EnrollmentStatus;
 import edu.ytu.obs.model.Section;
 import edu.ytu.obs.model.Student;
 import edu.ytu.obs.persistence.DataStore;
+import edu.ytu.obs.persistence.FilePersistenceManager;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Adapted to thread-safe CopyOnWriteArrayList DataStore, 2-level hierarchical lock ordering (Student -> Section.lock), TOCTOU-safe drop(), and findStudentConflicts list API
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 20.12.2026 — Added outermost FilePersistenceManager readLock to enroll/drop (order: persistence readLock -> Student -> Section.lock)
 public class EnrollmentManager {
     private final DataStore dataStore;
     private final PrerequisiteChecker prerequisiteChecker;
@@ -32,54 +34,61 @@ public class EnrollmentManager {
     }
 
     /**
-     * Thread-safe enrollment using strict hierarchical lock ordering:
-     * Level 1: Student monitor -> Level 2: Section ReentrantLock.
-     * DataStore collections and Student.currentEnrollments are backed by thread-safe CopyOnWriteArrayList.
-     * Because locks are always acquired in this fixed order across disjoint types, circular wait is impossible.
+     * Thread-safe enrollment using strict global hierarchical lock ordering:
+     * Level 1: FilePersistenceManager.getInstance().getRwLock().readLock()
+     * Level 2: Student monitor
+     * Level 3: Section ReentrantLock
+     * Never calls saveAll/loadAll while holding the read lock.
      */
     public Enrollment enroll(Student student, Section section) {
         Objects.requireNonNull(student, "student cannot be null");
         if (section == null) {
             throw new SectionNotFoundException("Section cannot be null");
         }
-        verifySectionExists(section);
 
-        synchronized (student) {
-            ReentrantLock sectionLock = section.getLock();
-            sectionLock.lock();
-            try {
-                verifySectionExists(section);
-                prerequisiteChecker.checkEligibility(student, section);
-                verifyNoTimetableConflict(student, section);
+        Lock readLock = FilePersistenceManager.getInstance().getRwLock().readLock();
+        readLock.lock();
+        try {
+            verifySectionExists(section);
 
-                if (section.isFull()) {
-                    throw new QuotaExceededException(
-                            "Section " + section.getSectionId() + " is full (quota: " + section.getQuota() + ")");
+            synchronized (student) {
+                ReentrantLock sectionLock = section.getLock();
+                sectionLock.lock();
+                try {
+                    verifySectionExists(section);
+                    prerequisiteChecker.checkEligibility(student, section);
+                    verifyNoTimetableConflict(student, section);
+
+                    if (section.isFull()) {
+                        throw new QuotaExceededException(
+                                "Section " + section.getSectionId() + " is full (quota: " + section.getQuota() + ")");
+                    }
+
+                    section.setEnrolledCount(section.getEnrolledCount() + 1);
+                    Enrollment enrollment = new Enrollment(
+                            UUID.randomUUID().toString(),
+                            student,
+                            section,
+                            LocalDateTime.now(),
+                            EnrollmentStatus.ACTIVE
+                    );
+
+                    student.getCurrentEnrollments().add(enrollment);
+                    dataStore.getEnrollments().add(enrollment);
+                    return enrollment;
+                } finally {
+                    sectionLock.unlock();
                 }
-
-                section.setEnrolledCount(section.getEnrolledCount() + 1);
-                Enrollment enrollment = new Enrollment(
-                        UUID.randomUUID().toString(),
-                        student,
-                        section,
-                        LocalDateTime.now(),
-                        EnrollmentStatus.ACTIVE
-                );
-
-                student.getCurrentEnrollments().add(enrollment);
-                dataStore.getEnrollments().add(enrollment);
-                return enrollment;
-            } finally {
-                sectionLock.unlock();
             }
+        } finally {
+            readLock.unlock();
         }
     }
 
     /**
      * Deliberately unsynchronized enrollment path for Scenario 1 simulation when synchronization is disabled.
-     * Omits Student and Section locks so concurrent check-then-act and read-modify-write race conditions
-     * (over-enrollment beyond quota and lost updates on enrolledCount) become observable, while DataStore's
-     * thread-safe CopyOnWriteArrayList prevents internal array corruption.
+     * Skips persistence readLock, Student monitor, and Section ReentrantLock so concurrent check-then-act and
+     * read-modify-write race conditions (over-enrollment and lost updates) become observable.
      */
     public Enrollment enrollUnsynchronized(Student student, Section section) {
         Objects.requireNonNull(student, "student cannot be null");
@@ -117,35 +126,41 @@ public class EnrollmentManager {
     }
 
     /**
-     * Thread-safe drop using the same hierarchical lock ordering (Student -> Section.lock).
-     * Marks the active enrollment as DROPPED (volatile status) and decrements enrolledCount.
+     * Thread-safe drop using the same global hierarchical lock ordering:
+     * persistence readLock -> Student monitor -> Section ReentrantLock.
      */
     public void drop(Student student, Section section) {
         Objects.requireNonNull(student, "student cannot be null");
         if (section == null) {
             throw new SectionNotFoundException("Section cannot be null");
         }
-        verifySectionExists(section);
 
-        synchronized (student) {
-            ReentrantLock sectionLock = section.getLock();
-            sectionLock.lock();
-            try {
-                // Re-verify inside lock to eliminate TOCTOU race if section was concurrently deleted
-                verifySectionExists(section);
+        Lock readLock = FilePersistenceManager.getInstance().getRwLock().readLock();
+        readLock.lock();
+        try {
+            verifySectionExists(section);
 
-                Enrollment activeEnrollment = findActiveEnrollment(student, section);
-                if (activeEnrollment == null) {
-                    throw new EnrollmentException(
-                            "Student " + student.getStudentId()
-                                    + " has no active enrollment in section " + section.getSectionId());
+            synchronized (student) {
+                ReentrantLock sectionLock = section.getLock();
+                sectionLock.lock();
+                try {
+                    verifySectionExists(section);
+
+                    Enrollment activeEnrollment = findActiveEnrollment(student, section);
+                    if (activeEnrollment == null) {
+                        throw new EnrollmentException(
+                                "Student " + student.getStudentId()
+                                        + " has no active enrollment in section " + section.getSectionId());
+                    }
+
+                    activeEnrollment.setStatus(EnrollmentStatus.DROPPED);
+                    section.setEnrolledCount(Math.max(0, section.getEnrolledCount() - 1));
+                } finally {
+                    sectionLock.unlock();
                 }
-
-                activeEnrollment.setStatus(EnrollmentStatus.DROPPED);
-                section.setEnrolledCount(Math.max(0, section.getEnrolledCount() - 1));
-            } finally {
-                sectionLock.unlock();
             }
+        } finally {
+            readLock.unlock();
         }
     }
 

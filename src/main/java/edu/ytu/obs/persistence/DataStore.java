@@ -12,15 +12,15 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Migrated all DataStore collections to thread-safe CopyOnWriteArrayList with null-validated defensive setters
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 20.12.2026 — Made all CopyOnWriteArrayList references volatile for safe cross-thread visibility on setter replacement
 public class DataStore {
-    private CopyOnWriteArrayList<Course> courses;
-    private CopyOnWriteArrayList<Section> sections;
-    private CopyOnWriteArrayList<Classroom> classrooms;
-    private CopyOnWriteArrayList<Semester> semesters;
-    private CopyOnWriteArrayList<Student> students;
-    private CopyOnWriteArrayList<Staff> staffMembers;
-    private CopyOnWriteArrayList<Enrollment> enrollments;
+    private volatile CopyOnWriteArrayList<Course> courses;
+    private volatile CopyOnWriteArrayList<Section> sections;
+    private volatile CopyOnWriteArrayList<Classroom> classrooms;
+    private volatile CopyOnWriteArrayList<Semester> semesters;
+    private volatile CopyOnWriteArrayList<Student> students;
+    private volatile CopyOnWriteArrayList<Staff> staffMembers;
+    private volatile CopyOnWriteArrayList<Enrollment> enrollments;
 
     public DataStore() {
         this.courses = new CopyOnWriteArrayList<>();

@@ -2,21 +2,21 @@ package edu.ytu.obs.model;
 
 import edu.ytu.obs.service.GpaCalculator;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Corrected after review: replaced per-call GpaCalculator allocation with shared static final instance and added null-element rejection in setEntries()
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 20.12.2026 — Backed Transcript entries with volatile CopyOnWriteArrayList for thread-safe snapshot reads during auto-save/reporting
 public class Transcript {
     private static final GpaCalculator GPA_CALCULATOR = new GpaCalculator();
 
-    private List<TranscriptEntry> entries;
+    private volatile CopyOnWriteArrayList<TranscriptEntry> entries;
 
     public Transcript() {
-        this.entries = new ArrayList<>();
+        this.entries = new CopyOnWriteArrayList<>();
     }
 
     public List<TranscriptEntry> getEntries() {
@@ -25,12 +25,10 @@ public class Transcript {
 
     public void setEntries(List<TranscriptEntry> entries) {
         Objects.requireNonNull(entries, "entries cannot be null");
-        List<TranscriptEntry> copy = new ArrayList<>(entries.size());
         for (TranscriptEntry entry : entries) {
             Objects.requireNonNull(entry, "entries must not contain null elements");
-            copy.add(entry);
         }
-        this.entries = copy;
+        this.entries = new CopyOnWriteArrayList<>(entries);
     }
 
     public void addCourseGrade(Course course, LetterGrade grade) {
