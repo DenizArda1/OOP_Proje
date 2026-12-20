@@ -2,7 +2,6 @@ package edu.ytu.obs.persistence;
 
 import edu.ytu.obs.model.Classroom;
 import edu.ytu.obs.model.Course;
-import edu.ytu.obs.model.DayOfWeek;
 import edu.ytu.obs.model.Enrollment;
 import edu.ytu.obs.model.EnrollmentStatus;
 import edu.ytu.obs.model.LetterGrade;
@@ -17,7 +16,6 @@ import edu.ytu.obs.service.TimetableConflictChecker;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -317,7 +315,7 @@ final class DataFiles {
                     }
                     List<TimeSlot> slots = new ArrayList<>();
                     for (String slot : split(f.get(7))) {
-                        slots.add(timeSlot(slot));
+                        slots.add(TimeSlot.parse(slot));
                     }
                     String instructor = f.get(3).isEmpty() ? null : f.get(3);
                     Section section = manager.createSection(f.get(0), course, semester, instructor, quota);
@@ -431,16 +429,6 @@ final class DataFiles {
             }
             throw new IllegalArgumentException("unknown classroom " + roomId + " " + building);
         }
-    }
-
-    // "MON 09:00-11:00"
-    private static TimeSlot timeSlot(String text) {
-        String[] dayAndTimes = text.trim().split(" ");
-        String[] times = dayAndTimes.length == 2 ? dayAndTimes[1].split("-") : new String[0];
-        if (times.length != 2) {
-            throw new IllegalArgumentException("bad time slot " + text);
-        }
-        return new TimeSlot(DayOfWeek.valueOf(dayAndTimes[0]), LocalTime.parse(times[0]), LocalTime.parse(times[1]));
     }
 
     private static List<String> split(String text) {

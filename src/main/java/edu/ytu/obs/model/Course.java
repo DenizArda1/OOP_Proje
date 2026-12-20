@@ -6,13 +6,15 @@ import java.util.List;
 import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
-// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — non-negative credits check, read-only getPrerequisites, validated copying setPrerequisites, self/cycle rejection in addPrerequisite
+// AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — non-negative credits check, read-only getPrerequisites, validated copying setPrerequisites, self/cycle rejection in addPrerequisite, volatile fields and copy-on-write prerequisites
 public class Course {
     private String courseCode;
-    private String title;
-    private int credits;
-    private int targetYear;
-    private List<Course> prerequisites;
+    // volatile: changed by SectionManager under the write lock, read without a lock by enrollment rules and screens
+    private volatile String title;
+    private volatile int credits;
+    private volatile int targetYear;
+    // Never modified in place: every change publishes a new list, so lock-free readers see a complete list
+    private volatile List<Course> prerequisites;
 
     public Course(String courseCode, String title, int credits, int targetYear) {
         validateCredits(credits);
@@ -86,7 +88,9 @@ public class Course {
         }
         validateNoCycle(course);
         if (!this.prerequisites.contains(course)) {
-            this.prerequisites.add(course);
+            List<Course> copy = new ArrayList<>(this.prerequisites);
+            copy.add(course);
+            this.prerequisites = copy;
         }
     }
 

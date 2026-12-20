@@ -4,10 +4,12 @@ import java.time.LocalDate;
 import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — volatile fields
 public class Semester {
-    private String name;
-    private LocalDate registrationStart;
-    private LocalDate registrationEnd;
+    // volatile: registration dates are changed by SectionManager and read without a lock by the registration rule
+    private volatile String name;
+    private volatile LocalDate registrationStart;
+    private volatile LocalDate registrationEnd;
 
     public Semester(String name, LocalDate registrationStart, LocalDate registrationEnd) {
         this.name = name;

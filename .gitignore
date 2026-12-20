@@ -10,6 +10,11 @@ target/
 hs_err_pid*
 replay_pid*
 
+# Application data written at run time (holds password hashes)
+data/
+data.tmp/
+data.old/
+
 # IDE files
 .idea/
 *.iml

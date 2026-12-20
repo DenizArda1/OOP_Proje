@@ -11,13 +11,14 @@ import edu.ytu.obs.model.TimeSlot;
 import edu.ytu.obs.persistence.DataStore;
 import edu.ytu.obs.persistence.FilePersistenceManager;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML service stub generated
-// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — section create/update/delete, classroom assignment and capacity change with locking
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — section create/update/delete, classroom assignment and capacity change with locking; course update, prerequisites and registration period
 public class SectionManager {
     private final DataStore dataStore;
     private final TimetableConflictChecker conflictChecker;
@@ -246,6 +247,64 @@ public class SectionManager {
                 }
             }
             classroom.setCapacity(newCapacity);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    // Under the write lock: enrollment rules read title, credits and year. Do not call while holding the read or manager lock.
+    public void updateCourse(Course requested, String title, int credits, int targetYear) {
+        requireNotNull(requested, "course");
+        if (credits < 0) {
+            throw new IllegalArgumentException("credits must not be negative: " + credits);
+        }
+        Lock writeLock = FilePersistenceManager.getInstance().getRwLock().writeLock();
+        writeLock.lock();
+        try {
+            Course course = requireCourse(requested);
+            course.setTitle(title);
+            course.setCredits(credits);
+            course.setTargetYear(targetYear);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    // Under the write lock; a cycle (A needs B, B needs A) is rejected by Course.
+    public void addPrerequisite(Course requested, Course requestedPrerequisite) {
+        requireNotNull(requested, "course");
+        requireNotNull(requestedPrerequisite, "prerequisite");
+        Lock writeLock = FilePersistenceManager.getInstance().getRwLock().writeLock();
+        writeLock.lock();
+        try {
+            requireCourse(requested).addPrerequisite(requireCourse(requestedPrerequisite));
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    // Under the write lock: the registration rule reads these dates during enrollment.
+    public void setRegistrationPeriod(Semester requested, LocalDate start, LocalDate end) {
+        requireNotNull(requested, "semester");
+        requireNotNull(start, "start");
+        requireNotNull(end, "end");
+        if (end.isBefore(start)) {
+            throw new IllegalArgumentException("registration end " + end + " is before start " + start);
+        }
+        Lock writeLock = FilePersistenceManager.getInstance().getRwLock().writeLock();
+        writeLock.lock();
+        try {
+            Semester semester = null;
+            for (Semester registered : dataStore.getSemesters()) {
+                if (registered.equals(requested)) {
+                    semester = registered;
+                }
+            }
+            if (semester == null) {
+                throw new IllegalArgumentException("unknown semester " + requested.getName());
+            }
+            semester.setRegistrationStart(start);
+            semester.setRegistrationEnd(end);
         } finally {
             writeLock.unlock();
         }

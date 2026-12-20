@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — SectionManager tests selected by Berrak Başak
 class SectionManagerTest {
@@ -227,5 +228,54 @@ class SectionManagerTest {
 
         assertThrows(IllegalArgumentException.class, () -> manager.updateSection(a));
         assertSame(a, store.getSections().get(0));
+    }
+
+    // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — tests for updateCourse, addPrerequisite and setRegistrationPeriod (to the end of the class)
+    @Test
+    void updateCourse_changesTheRegisteredCourse_andNegativeCreditsKeepTheOldValues() {
+        manager.updateCourse(new Course("BLM2012", "x", 0, 0), "OOP", 5, 3);
+
+        assertEquals("OOP", oop.getTitle());
+        assertEquals(5, oop.getCredits());
+        assertEquals(3, oop.getTargetYear());
+        assertThrows(IllegalArgumentException.class, () -> manager.updateCourse(oop, "Bad", -1, 1));
+        assertEquals("OOP", oop.getTitle());
+        assertEquals(5, oop.getCredits());
+    }
+
+    @Test
+    void addPrerequisite_cycleIsRejected() {
+        Course intro = manager.createCourse("BLM1011", "Intro", 4, 1);
+        manager.addPrerequisite(oop, intro);
+
+        assertThrows(IllegalArgumentException.class, () -> manager.addPrerequisite(intro, oop));
+        assertEquals(List.of(intro), oop.getPrerequisites());
+        assertEquals(List.of(), intro.getPrerequisites());
+    }
+
+    @Test
+    void setRegistrationPeriod_opensAndClosesTheRegisteredSemester() {
+        store.getSemesters().add(fall);
+        LocalDate today = LocalDate.now();
+
+        manager.setRegistrationPeriod(fall, today.minusDays(10), today.minusDays(1));
+        assertFalse(fall.isRegistrationOpen());
+        manager.setRegistrationPeriod(fall, today, today.plusDays(30));
+        assertEquals(today.plusDays(30), fall.getRegistrationEnd());
+        assertTrue(fall.isRegistrationOpen());
+    }
+
+    @Test
+    void setRegistrationPeriod_endBeforeStartOrUnknownSemester_isRejected() {
+        store.getSemesters().add(fall);
+        LocalDate start = fall.getRegistrationStart();
+        LocalDate today = LocalDate.now();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> manager.setRegistrationPeriod(fall, today, today.minusDays(1)));
+        assertEquals(start, fall.getRegistrationStart());
+        Semester unknown = new Semester("2027-2028 Spring", today, today);
+        assertThrows(IllegalArgumentException.class,
+                () -> manager.setRegistrationPeriod(unknown, today, today.plusDays(1)));
     }
 }

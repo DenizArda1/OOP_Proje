@@ -4,7 +4,7 @@ import java.time.LocalTime;
 import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
-// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 18.12.2026 — LocalTime start/end (Berrak's decision), start-before-end validation, overlapsWith (back-to-back slots do not overlap), toString
+// AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — LocalTime start/end (Berrak's decision), start-before-end validation, overlapsWith (back-to-back slots do not overlap), toString and parse
 public class TimeSlot {
     // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — Corrected after review: lessons must lie within 08:00-18:00, the range the timetable screen shows
     public static final LocalTime EARLIEST_START = LocalTime.of(8, 0);
@@ -82,5 +82,19 @@ public class TimeSlot {
     @Override
     public String toString() {
         return day + " " + startHour + "-" + endHour;
+    }
+
+    // Reverse of toString: "MON 09:00-11:00". Bad text throws IllegalArgumentException.
+    public static TimeSlot parse(String text) {
+        String[] dayAndTimes = text == null ? new String[0] : text.trim().split(" ");
+        String[] times = dayAndTimes.length == 2 ? dayAndTimes[1].split("-") : new String[0];
+        if (times.length != 2) {
+            throw new IllegalArgumentException("time slot must look like MON 09:00-11:00: " + text);
+        }
+        try {
+            return new TimeSlot(DayOfWeek.valueOf(dayAndTimes[0]), LocalTime.parse(times[0]), LocalTime.parse(times[1]));
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("bad time in " + text, e);
+        }
     }
 }

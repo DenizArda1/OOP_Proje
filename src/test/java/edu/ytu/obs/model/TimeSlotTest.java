@@ -140,4 +140,22 @@ class TimeSlotTest {
         TimeSlot b = slot(DayOfWeek.MON, "09:00", "10:00");
         assertEquals(a.hashCode(), b.hashCode());
     }
+
+    // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — tests for parse (to the end of the class)
+    @Test
+    void parse_readsWhatToStringWrites() {
+        TimeSlot slot = new TimeSlot(DayOfWeek.WED, LocalTime.of(13, 0), LocalTime.of(14, 30));
+
+        assertEquals(slot, TimeSlot.parse(slot.toString()));
+        assertEquals(slot, TimeSlot.parse("  WED 13:00-14:30 "));
+    }
+
+    @Test
+    void parse_badText_isRejected() {
+        assertThrows(IllegalArgumentException.class, () -> TimeSlot.parse("WED 13:00"));
+        assertThrows(IllegalArgumentException.class, () -> TimeSlot.parse("XYZ 13:00-14:00"));
+        assertThrows(IllegalArgumentException.class, () -> TimeSlot.parse("WED 1pm-2pm"));
+        assertThrows(IllegalArgumentException.class, () -> TimeSlot.parse("WED 07:00-09:00"));
+        assertThrows(IllegalArgumentException.class, () -> TimeSlot.parse(null));
+    }
 }
