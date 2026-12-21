@@ -39,10 +39,10 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified filter predicates, 28-credit live counter, and Alert dialogs
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 21.12.2026 — UI texts translated to English; verified filter predicates, 28-credit live counter, and Alert dialogs
 public class CourseSearchView extends BorderPane {
 
-    private static final String ALL_DAYS_OPTION = "Tüm Günler";
+    private static final String ALL_DAYS_OPTION = "All Days";
 
     private final Student student;
     private final DataStore dataStore;
@@ -73,16 +73,16 @@ public class CourseSearchView extends BorderPane {
         setPadding(new Insets(14));
 
         // ==================== TOP: SEARCH & FILTERS ====================
-        Label headerLabel = new Label("Ders Arama ve Kayıt Ekranı");
+        Label headerLabel = new Label("Course Search & Enrollment");
         headerLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
 
         courseCodeFilterField = new TextField();
-        courseCodeFilterField.setPromptText("Ders kodu veya adı (ör. BLM2012)");
-        courseCodeFilterField.setPrefWidth(210);
+        courseCodeFilterField.setPromptText("Course code or title (e.g. BLM2012)");
+        courseCodeFilterField.setPrefWidth(220);
         courseCodeFilterField.textProperty().addListener((obs, oldV, newV) -> applyFilters());
 
         instructorFilterField = new TextField();
-        instructorFilterField.setPromptText("Öğretim üyesi (ör. Dr. Yıldız)");
+        instructorFilterField.setPromptText("Instructor (e.g. Dr. Yildiz)");
         instructorFilterField.setPrefWidth(190);
         instructorFilterField.textProperty().addListener((obs, oldV, newV) -> applyFilters());
 
@@ -94,13 +94,13 @@ public class CourseSearchView extends BorderPane {
         dayFilterCombo.setValue(ALL_DAYS_OPTION);
         dayFilterCombo.setOnAction(e -> applyFilters());
 
-        Button clearFiltersButton = new Button("Filtreleri Temizle");
+        Button clearFiltersButton = new Button("Clear Filters");
         clearFiltersButton.setOnAction(e -> clearFilters());
 
         HBox filterBar = new HBox(10,
-                new Label("Ders:"), courseCodeFilterField,
-                new Label("Hoca:"), instructorFilterField,
-                new Label("Gün:"), dayFilterCombo,
+                new Label("Course:"), courseCodeFilterField,
+                new Label("Instructor:"), instructorFilterField,
+                new Label("Day:"), dayFilterCombo,
                 clearFiltersButton);
         filterBar.setAlignment(Pos.CENTER_LEFT);
         filterBar.setPadding(new Insets(8, 0, 8, 0));
@@ -114,7 +114,7 @@ public class CourseSearchView extends BorderPane {
 
         activeEnrollmentsList = new ListView<>();
         activeEnrollmentsList.setPrefWidth(270);
-        Label activeListTitle = new Label("Aktif Kayıtlı Şubelerim");
+        Label activeListTitle = new Label("My Active Enrollments");
         activeListTitle.setStyle("-fx-font-weight: bold;");
         VBox rightSidebar = new VBox(6, activeListTitle, activeEnrollmentsList);
         VBox.setVgrow(activeEnrollmentsList, Priority.ALWAYS);
@@ -126,15 +126,15 @@ public class CourseSearchView extends BorderPane {
         setCenter(centerSplit);
 
         // ==================== BOTTOM: ACTIONS & CREDIT SUMMARY ====================
-        Button enrollButton = new Button("Seçili Şubeye Kayıt Ol (Enroll)");
+        Button enrollButton = new Button("Enroll in Selected Section");
         enrollButton.setStyle("-fx-background-color: #2E7D32; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 16;");
         enrollButton.setOnAction(e -> handleEnroll());
 
-        Button dropButton = new Button("Seçili Şubeyi Bırak (Drop)");
+        Button dropButton = new Button("Drop Selected Section");
         dropButton.setStyle("-fx-background-color: #C62828; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 16;");
         dropButton.setOnAction(e -> handleDrop());
 
-        Button viewTimetableButton = new Button("Ders Programımı Gör");
+        Button viewTimetableButton = new Button("View Timetable");
         viewTimetableButton.setStyle("-fx-padding: 8 14;");
         viewTimetableButton.setOnAction(e -> this.onViewTimetableRequested.run());
 
@@ -155,48 +155,48 @@ public class CourseSearchView extends BorderPane {
 
     private TableView<Section> createSectionTable() {
         TableView<Section> table = new TableView<>();
-        table.setPlaceholder(new Label("Filtreye uygun açılmış şube bulunamadı."));
+        table.setPlaceholder(new Label("No sections match the current filter."));
 
-        TableColumn<Section, String> sectionIdCol = new TableColumn<>("Şube");
+        TableColumn<Section, String> sectionIdCol = new TableColumn<>("Section");
         sectionIdCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getSectionId()));
         sectionIdCol.setPrefWidth(95);
 
-        TableColumn<Section, String> codeCol = new TableColumn<>("Ders Kodu");
+        TableColumn<Section, String> codeCol = new TableColumn<>("Code");
         codeCol.setCellValueFactory(cell -> new SimpleStringProperty(
                 cell.getValue().getCourse().getCourseCode()));
         codeCol.setPrefWidth(90);
 
-        TableColumn<Section, String> titleCol = new TableColumn<>("Ders Adı");
+        TableColumn<Section, String> titleCol = new TableColumn<>("Course Title");
         titleCol.setCellValueFactory(cell -> new SimpleStringProperty(
                 cell.getValue().getCourse().getTitle()));
         titleCol.setPrefWidth(175);
 
-        TableColumn<Section, String> creditCol = new TableColumn<>("Kredi (Yıl)");
+        TableColumn<Section, String> creditCol = new TableColumn<>("Credits (Year)");
         creditCol.setCellValueFactory(cell -> {
             Course c = cell.getValue().getCourse();
-            return new SimpleStringProperty(c.getCredits() + " kr (" + c.getTargetYear() + ". Sınıf)");
+            return new SimpleStringProperty(c.getCredits() + " cr (Year " + c.getTargetYear() + ")");
         });
-        creditCol.setPrefWidth(95);
+        creditCol.setPrefWidth(100);
 
-        TableColumn<Section, String> instructorCol = new TableColumn<>("Öğretim Üyesi");
+        TableColumn<Section, String> instructorCol = new TableColumn<>("Instructor");
         instructorCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getInstructorName()));
         instructorCol.setPrefWidth(130);
 
-        TableColumn<Section, String> scheduleCol = new TableColumn<>("Gün ve Saatler");
+        TableColumn<Section, String> scheduleCol = new TableColumn<>("Schedule");
         scheduleCol.setCellValueFactory(cell -> new SimpleStringProperty(formatSchedule(cell.getValue())));
         scheduleCol.setPrefWidth(165);
 
-        TableColumn<Section, String> roomCol = new TableColumn<>("Derslik");
+        TableColumn<Section, String> roomCol = new TableColumn<>("Classroom");
         roomCol.setCellValueFactory(cell -> {
             Classroom r = cell.getValue().getClassroom();
-            return new SimpleStringProperty(r == null ? "Atanmadı" : r.getBuilding() + "-" + r.getRoomId());
+            return new SimpleStringProperty(r == null ? "Unassigned" : r.getBuilding() + "-" + r.getRoomId());
         });
         roomCol.setPrefWidth(95);
 
-        TableColumn<Section, String> quotaCol = new TableColumn<>("Kontenjan");
+        TableColumn<Section, String> quotaCol = new TableColumn<>("Enrolled / Quota");
         quotaCol.setCellValueFactory(cell -> new SimpleStringProperty(
                 cell.getValue().getEnrolledCount() + " / " + cell.getValue().getQuota()));
-        quotaCol.setPrefWidth(85);
+        quotaCol.setPrefWidth(110);
 
         table.getColumns().addAll(List.of(
                 sectionIdCol, codeCol, titleCol, creditCol, instructorCol, scheduleCol, roomCol, quotaCol
@@ -207,7 +207,8 @@ public class CourseSearchView extends BorderPane {
     private void handleEnroll() {
         Section selected = sectionTable.getSelectionModel().getSelectedItem();
         if (selected == null) {
-            showAlert(Alert.AlertType.WARNING, "Şube Seçilmedi", "Lütfen tablodan kayıt olmak istediğiniz şubeyi seçin.");
+            showAlert(Alert.AlertType.WARNING, "No Section Selected",
+                    "Please select a section from the table to enroll.");
             return;
         }
 
@@ -215,20 +216,21 @@ public class CourseSearchView extends BorderPane {
             enrollmentManager.enroll(student, selected);
             refreshView();
             onEnrollmentChanged.run();
-            showAlert(Alert.AlertType.INFORMATION, "Kayıt Başarılı",
-                    selected.getSectionId() + " (" + selected.getCourse().getTitle() + ") şubesine kaydınız tamamlandı.");
+            showAlert(Alert.AlertType.INFORMATION, "Enrollment Successful",
+                    "Successfully enrolled in " + selected.getSectionId()
+                            + " (" + selected.getCourse().getTitle() + ").");
         } catch (EnrollmentException ex) {
-            showAlert(Alert.AlertType.WARNING, "Kayıt Kuralına Takıldı", ex.getMessage());
+            showAlert(Alert.AlertType.WARNING, "Enrollment Rejected", ex.getMessage());
         } catch (RuntimeException ex) {
-            showAlert(Alert.AlertType.ERROR, "Sistem Hatası", ex.getMessage());
+            showAlert(Alert.AlertType.ERROR, "System Error", ex.getMessage());
         }
     }
 
     private void handleDrop() {
         Section selected = resolveSelectedSectionForDrop();
         if (selected == null) {
-            showAlert(Alert.AlertType.WARNING, "Şube Seçilmedi",
-                    "Lütfen bırakmak istediğiniz şubeyi tablodan veya sağdaki aktif kayıtlarınızdan seçin.");
+            showAlert(Alert.AlertType.WARNING, "No Section Selected",
+                    "Please select a section to drop from the table or from My Active Enrollments.");
             return;
         }
 
@@ -236,10 +238,10 @@ public class CourseSearchView extends BorderPane {
             enrollmentManager.drop(student, selected);
             refreshView();
             onEnrollmentChanged.run();
-            showAlert(Alert.AlertType.INFORMATION, "Ders Bırakıldı",
-                    selected.getSectionId() + " şubesi aktif kayıtlarınızdan çıkarıldı.");
+            showAlert(Alert.AlertType.INFORMATION, "Section Dropped",
+                    "Dropped section " + selected.getSectionId() + " from active enrollments.");
         } catch (EnrollmentException ex) {
-            showAlert(Alert.AlertType.WARNING, "Ders Bırakılamadı", ex.getMessage());
+            showAlert(Alert.AlertType.WARNING, "Cannot Drop Section", ex.getMessage());
         }
     }
 
@@ -271,13 +273,13 @@ public class CourseSearchView extends BorderPane {
         for (Enrollment e : getActiveEnrollments()) {
             Section s = e.getSection();
             activeItems.add(s.getSectionId() + " — " + s.getCourse().getTitle()
-                    + " (" + s.getCourse().getCredits() + " kr)");
+                    + " (" + s.getCourse().getCredits() + " cr)");
         }
         activeEnrollmentsList.setItems(FXCollections.observableArrayList(activeItems));
 
         double gpa = student.getTranscript().computeGpa();
-        studentCreditLabel.setText(String.format(
-                "%s %s (%d. Sınıf | GPA: %.2f)   |   Aktif Kredi: %d / %d",
+        studentCreditLabel.setText(String.format(Locale.US,
+                "%s %s (Year %d | GPA: %.2f)   |   Active Credits: %d / %d",
                 student.getName(),
                 student.getSurname(),
                 student.getYear(),

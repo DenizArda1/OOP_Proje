@@ -6,7 +6,7 @@ import edu.ytu.obs.service.EnrollmentManager;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified TabPane integration and live timetable refresh callback
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 21.12.2026 — UI texts translated to English and tab-switch refresh added
 public class StudentPortalView extends TabPane {
 
     private final CourseSearchView courseSearchView;
@@ -19,7 +19,7 @@ public class StudentPortalView extends TabPane {
         this.myTimetableView = new MyTimetableView(student);
         this.simulationView = new SimulationView();
 
-        Tab timetableTab = new Tab("Ders Programım", myTimetableView);
+        Tab timetableTab = new Tab("My Timetable", myTimetableView);
         this.courseSearchView = new CourseSearchView(
                 student,
                 dataStore,
@@ -31,10 +31,17 @@ public class StudentPortalView extends TabPane {
                 }
         );
 
-        Tab searchTab = new Tab("Ders Arama ve Kayıt", courseSearchView);
-        Tab simulationTab = new Tab("Senaryo 1 — Eşzamanlı Kayıt Simülasyonu", simulationView);
+        Tab searchTab = new Tab("Course Search & Enrollment", courseSearchView);
+        Tab simulationTab = new Tab("Scenario 1 — Concurrency Simulation", simulationView);
 
         getTabs().addAll(searchTab, timetableTab, simulationTab);
+        getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> {
+            if (newTab == searchTab) {
+                courseSearchView.refreshView();
+            } else if (newTab == timetableTab) {
+                myTimetableView.refreshTimetable();
+            }
+        });
     }
 
     public CourseSearchView getCourseSearchView() {

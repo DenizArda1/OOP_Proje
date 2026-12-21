@@ -30,7 +30,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified 08:00-18:00 weekly grid rendering and yellow conflict cells
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 21.12.2026 — UI texts translated to English; verified 08:00-18:00 weekly grid rendering and yellow conflict cells
 public class MyTimetableView extends BorderPane {
 
     private static final int START_HOUR = 8;
@@ -44,10 +44,10 @@ public class MyTimetableView extends BorderPane {
         this.student = Objects.requireNonNull(student, "student cannot be null");
         setPadding(new Insets(14));
 
-        Label titleLabel = new Label("Haftalık Ders Programım (08:00 – 18:00)");
+        Label titleLabel = new Label("My Weekly Timetable (08:00 – 18:00)");
         titleLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
 
-        Button refreshButton = new Button("Tabloyu Yenile");
+        Button refreshButton = new Button("Refresh Timetable");
         refreshButton.setOnAction(e -> refreshTimetable());
 
         Region spacer = new Region();
@@ -109,8 +109,8 @@ public class MyTimetableView extends BorderPane {
     public void refreshTimetable() {
         timetableGrid.getChildren().clear();
 
-        // Column headers: Saat + MON..FRI
-        timetableGrid.add(createHeaderCell("Saat"), 0, 0);
+        // Column headers: Time + MON..FRI
+        timetableGrid.add(createHeaderCell("Time"), 0, 0);
         DayOfWeek[] days = DayOfWeek.values();
         for (int d = 0; d < days.length; d++) {
             timetableGrid.add(createHeaderCell(formatDayTitle(days[d])), d + 1, 0);
@@ -141,7 +141,7 @@ public class MyTimetableView extends BorderPane {
         }
 
         if (!conflictingPairs.isEmpty()) {
-            conflictWarningBanner.setText("DERS ÇAKIŞMASI UYARISI: " + String.join("  |  ", conflictingPairs));
+            conflictWarningBanner.setText("TIMETABLE CONFLICT WARNING: " + String.join("  |  ", conflictingPairs));
             conflictWarningBanner.setVisible(true);
             conflictWarningBanner.setManaged(true);
         } else {
@@ -165,7 +165,7 @@ public class MyTimetableView extends BorderPane {
         if (hasConflict) {
             // Yellow background warning directly as chosen by Deniz Arda Şanal
             box.setStyle("-fx-background-color: #FFF176; -fx-border-color: #FBC02D; -fx-border-width: 2;");
-            Label warnBadge = new Label("ÇAKIŞMA!");
+            Label warnBadge = new Label("CONFLICT!");
             warnBadge.setStyle("-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #5D4037;");
             box.getChildren().add(warnBadge);
         } else {
@@ -203,7 +203,7 @@ public class MyTimetableView extends BorderPane {
                 Section a = activeSections.get(i);
                 Section b = activeSections.get(j);
                 if (sectionsOverlap(a, b)) {
-                    pairs.add(a.getSectionId() + " ile " + b.getSectionId());
+                    pairs.add(a.getSectionId() + " with " + b.getSectionId());
                 }
             }
         }
@@ -238,11 +238,11 @@ public class MyTimetableView extends BorderPane {
 
     private String formatDayTitle(DayOfWeek day) {
         return switch (day) {
-            case MON -> "Pazartesi (MON)";
-            case TUE -> "Salı (TUE)";
-            case WED -> "Çarşamba (WED)";
-            case THU -> "Perşembe (THU)";
-            case FRI -> "Cuma (FRI)";
+            case MON -> "Monday (MON)";
+            case TUE -> "Tuesday (TUE)";
+            case WED -> "Wednesday (WED)";
+            case THU -> "Thursday (THU)";
+            case FRI -> "Friday (FRI)";
         };
     }
 }

@@ -32,17 +32,17 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Corrected after review: coalesced concurrent JavaFX UI refresh requests via AtomicBoolean uiRefreshPending to prevent 200-thread UI queue flooding and lock contention on simStore.getEnrollments()
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 21.12.2026 — UI texts translated to English; coalesced concurrent JavaFX UI refresh requests via AtomicBoolean uiRefreshPending
 public class SimulationView extends BorderPane {
 
     private static final int TOTAL_STUDENTS = 200;
     private static final int[] SECTION_QUOTAS = {60, 20, 20, 30, 40};
     private static final String[] SECTION_CODES = {
-            "BLM2012-1 (OOP)",
-            "BLM2021-1 (Veri Yapıları)",
-            "BLM2021-2 (Veri Yapıları)",
-            "MAT1071-1 (Kalkülüs I)",
-            "FIZ1001-1 (Fizik I)"
+            "BLM2012-1 (Object Oriented Programming)",
+            "BLM2021-1 (Data Structures)",
+            "BLM2021-2 (Data Structures)",
+            "MAT1071-1 (Calculus I)",
+            "FIZ1001-1 (Physics I)"
     };
 
     private final CheckBox synchronizedCheckBox;
@@ -54,22 +54,22 @@ public class SimulationView extends BorderPane {
     public SimulationView() {
         setPadding(new Insets(16));
 
-        Label titleLabel = new Label("Senaryo 1 — Eşzamanlı Ders Kaydı Simülasyonu (200 Öğrenci Thread'i)");
+        Label titleLabel = new Label("Scenario 1 — Simultaneous Enrollment Simulation (200 Student Threads)");
         titleLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
 
         Label subtitleLabel = new Label(
-                "200 öğrenci kendi thread'i üzerinden 5 şubeden rastgele birine kayıt olmaya çalışır (Kontenjanlar: 60, 20, 20, 30, 40).");
+                "200 students each attempt enrollment via their own thread into a randomly chosen section (Quotas: 60, 20, 20, 30, 40).");
         subtitleLabel.setStyle("-fx-text-fill: #555555;");
 
-        synchronizedCheckBox = new CheckBox("Synchronized (Hiyerarşik Kilitleme Aktif)");
+        synchronizedCheckBox = new CheckBox("Synchronized (Hierarchical Locking Enabled)");
         synchronizedCheckBox.setSelected(true);
         synchronizedCheckBox.setStyle("-fx-font-weight: bold;");
 
-        runSimulationButton = new Button("Simülasyonu Çalıştır / Tekrarla");
+        runSimulationButton = new Button("Run / Re-run Simulation");
         runSimulationButton.setStyle("-fx-background-color: #1976D2; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 16;");
         runSimulationButton.setOnAction(e -> startSimulation());
 
-        statusHeaderLabel = new Label("Durum: Başlatılmaya hazır.");
+        statusHeaderLabel = new Label("Status: Ready to run.");
         statusHeaderLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #333333;");
 
         HBox controlsBox = new HBox(16, synchronizedCheckBox, runSimulationButton, statusHeaderLabel);
@@ -89,7 +89,7 @@ public class SimulationView extends BorderPane {
         }
         setCenter(barsContainer);
 
-        bottomSummaryLabel = new Label("Şube Başına Kayıt Özeti: Henüz çalıştırılmadı.");
+        bottomSummaryLabel = new Label("Enrolled Students per Section: Not run yet.");
         bottomSummaryLabel.setWrapText(true);
         bottomSummaryLabel.setStyle("-fx-background-color: #F5F5F5; -fx-padding: 12; -fx-border-color: #DDDDDD; -fx-font-family: monospace;");
 
@@ -101,7 +101,7 @@ public class SimulationView extends BorderPane {
         final boolean useSynchronization = synchronizedCheckBox.isSelected();
         runSimulationButton.setDisable(true);
         synchronizedCheckBox.setDisable(true);
-        statusHeaderLabel.setText("Simülasyon çalışıyor... (" + (useSynchronization ? "SYNCHRONIZED" : "UNSYNCHRONIZED") + ")");
+        statusHeaderLabel.setText("Running simulation... (" + (useSynchronization ? "SYNCHRONIZED" : "UNSYNCHRONIZED") + ")");
         statusHeaderLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #1976D2;");
 
         for (SectionBarRow row : barRows) {
@@ -124,7 +124,7 @@ public class SimulationView extends BorderPane {
 
         List<Student> simStudents = new ArrayList<>(TOTAL_STUDENTS);
         for (int i = 1; i <= TOTAL_STUDENTS; i++) {
-            Student s = new Student(String.format("SIM-%03d", i), "Ogrenci" + i, "Sim", "1234", 2);
+            Student s = new Student(String.format("SIM-%03d", i), "Student" + i, "Sim", "1234", 2);
             simStore.getStudents().add(s);
             simStudents.add(s);
         }
@@ -231,13 +231,13 @@ public class SimulationView extends BorderPane {
 
             barRows.get(i).update(reported, actual, quota, overQuota, lostUpdate);
 
-            summary.append(String.format("%s -> Sayaç: %d/%d | Gerçek Aktif Kayıt: %d",
+            summary.append(String.format("%s -> Enrolled Count: %d/%d | Actual Active Records: %d",
                     SECTION_CODES[i], reported, quota, actual));
             if (overQuota) {
-                summary.append(" [KONTENJAN AŞIMI!]");
+                summary.append(" [OVER-ENROLLMENT!]");
             }
             if (lostUpdate) {
-                summary.append(" [KAYIP GÜNCELLEME (LOST UPDATE)!]");
+                summary.append(" [LOST UPDATE!]");
             }
             if (i < sections.size() - 1) {
                 summary.append("\n");
@@ -248,10 +248,10 @@ public class SimulationView extends BorderPane {
 
         if (finished) {
             if (inconsistencyDetected) {
-                statusHeaderLabel.setText("Tamamlandı: Yarış durumu tespit edildi! (Kontenjan aşımı / Kayıp güncelleme)");
+                statusHeaderLabel.setText("Completed: Race condition detected! (Over-enrollment / Lost updates)");
                 statusHeaderLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #D32F2F;");
             } else {
-                statusHeaderLabel.setText("Tamamlandı: Tüm kontenjanlar ve sayaçlar %100 tutarlı.");
+                statusHeaderLabel.setText("Completed: All section quotas and counts are 100% consistent.");
                 statusHeaderLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #2E7D32;");
             }
         }
@@ -269,7 +269,7 @@ public class SimulationView extends BorderPane {
             this.sectionTitle = sectionTitle;
             this.quota = quota;
 
-            titleLabel = new Label(sectionTitle + " (Kontenjan: " + quota + ")");
+            titleLabel = new Label(sectionTitle + " (Quota: " + quota + ")");
             titleLabel.setStyle("-fx-font-weight: bold;");
 
             progressBar = new ProgressBar(0.0);
@@ -278,7 +278,7 @@ public class SimulationView extends BorderPane {
             HBox.setHgrow(progressBar, Priority.ALWAYS);
 
             countBadgeLabel = new Label("0 / " + quota);
-            countBadgeLabel.setMinWidth(240);
+            countBadgeLabel.setMinWidth(250);
             countBadgeLabel.setAlignment(Pos.CENTER_RIGHT);
             countBadgeLabel.setStyle("-fx-font-family: monospace; -fx-font-weight: bold;");
 
@@ -302,11 +302,11 @@ public class SimulationView extends BorderPane {
 
             if (overQuota || lostUpdate) {
                 progressBar.setStyle("-fx-accent: #D32F2F;");
-                countBadgeLabel.setText(String.format("Sayaç: %d/%d (Gerçek: %d) !", reportedCount, quota, actualCount));
+                countBadgeLabel.setText(String.format("Count: %d/%d (Actual: %d) !", reportedCount, quota, actualCount));
                 countBadgeLabel.setStyle("-fx-font-family: monospace; -fx-font-weight: bold; -fx-text-fill: #D32F2F;");
             } else if (reportedCount == quota) {
                 progressBar.setStyle("-fx-accent: #2E7D32;");
-                countBadgeLabel.setText(String.format("%d / %d (DOLU)", reportedCount, quota));
+                countBadgeLabel.setText(String.format("%d / %d (FULL)", reportedCount, quota));
                 countBadgeLabel.setStyle("-fx-font-family: monospace; -fx-font-weight: bold; -fx-text-fill: #2E7D32;");
             } else {
                 progressBar.setStyle("-fx-accent: #1976D2;");
