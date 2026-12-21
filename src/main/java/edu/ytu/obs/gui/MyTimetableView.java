@@ -30,7 +30,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 21.12.2026 — UI texts translated to English; verified 08:00-18:00 weekly grid rendering and yellow conflict cells
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 21.12.2026 — Corrected after review: fixed false-positive yellow conflict cell on back-to-back sub-hour slots (e.g. 09:30-11:30 and 11:30-13:30 sharing 11:00-12:00) by checking pairwise overlapsWith inside cellWindow
 public class MyTimetableView extends BorderPane {
 
     private static final int START_HOUR = 8;
@@ -135,7 +135,7 @@ public class MyTimetableView extends BorderPane {
                 TimeSlot cellWindow = new TimeSlot(day, slotStart, slotEnd);
                 List<Section> matchingSections = findSectionsInWindow(activeSections, cellWindow);
 
-                VBox cellBox = buildGridCell(matchingSections);
+                VBox cellBox = buildGridCell(matchingSections, cellWindow);
                 timetableGrid.add(cellBox, d + 1, rowIndex);
             }
         }
@@ -150,7 +150,7 @@ public class MyTimetableView extends BorderPane {
         }
     }
 
-    private VBox buildGridCell(List<Section> matchingSections) {
+    private VBox buildGridCell(List<Section> matchingSections, TimeSlot cellWindow) {
         VBox box = new VBox(3);
         box.setPadding(new Insets(5));
         box.setAlignment(Pos.CENTER);
@@ -161,7 +161,7 @@ public class MyTimetableView extends BorderPane {
             return box;
         }
 
-        boolean hasConflict = matchingSections.size() > 1;
+        boolean hasConflict = hasCellConflict(matchingSections, cellWindow);
         if (hasConflict) {
             // Yellow background warning directly as chosen by Deniz Arda Şanal
             box.setStyle("-fx-background-color: #FFF176; -fx-border-color: #FBC02D; -fx-border-width: 2;");
@@ -181,6 +181,37 @@ public class MyTimetableView extends BorderPane {
             box.getChildren().add(secLabel);
         }
         return box;
+    }
+
+    /**
+     * Returns true only if at least two sections in this cell have slots that overlap both the cell window
+     * and each other (preventing false-positive conflicts for back-to-back sub-hour slots like 09:30-11:30 and 11:30-13:30).
+     */
+    static boolean hasCellConflict(List<Section> matchingSections, TimeSlot cellWindow) {
+        for (int i = 0; i < matchingSections.size(); i++) {
+            Section a = matchingSections.get(i);
+            for (int j = i + 1; j < matchingSections.size(); j++) {
+                Section b = matchingSections.get(j);
+                if (sectionsOverlapInWindow(a, b, cellWindow)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean sectionsOverlapInWindow(Section a, Section b, TimeSlot cellWindow) {
+        for (TimeSlot slotA : a.getTimeSlots()) {
+            if (!slotA.overlapsWith(cellWindow)) {
+                continue;
+            }
+            for (TimeSlot slotB : b.getTimeSlots()) {
+                if (slotB.overlapsWith(cellWindow) && slotA.overlapsWith(slotB)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private List<Section> findSectionsInWindow(List<Section> activeSections, TimeSlot cellWindow) {
