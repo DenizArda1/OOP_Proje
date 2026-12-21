@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — saveAll/loadAll tests selected by Berrak Başak
+// AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — saveAll/loadAll tests selected by Berrak Başak; 21.12.2026: first-run test also checks seeded courses, classrooms, sections, prerequisites and completed courses
 class SaveLoadTest {
 
     private static final LocalDateTime ENROLLED_AT = LocalDateTime.of(2026, 12, 1, 10, 30);
@@ -285,6 +285,16 @@ class SaveLoadTest {
         LoadResult again = files.loadAll(second, dir);
         assertFalse(again.initialDataCreated());
         assertEquals(4, second.getStudents().size());
+        assertEquals(10, second.getCourses().size());
+        assertEquals(3, second.getClassrooms().size());
+        assertEquals(11, second.getSections().size());
+        Course organization = second.getCourses().stream()
+                .filter(c -> c.getCourseCode().equals("BLM2022")).findFirst().orElseThrow();
+        assertEquals(1, organization.getPrerequisites().size());
+        assertEquals("BLM2611", organization.getPrerequisites().get(0).getCourseCode());
+        Student mehmet = second.getStudents().stream()
+                .filter(s -> s.getStudentId().equals("25011002")).findFirst().orElseThrow();
+        assertTrue(mehmet.hasPassedCourse(organization.getPrerequisites().get(0)));
         assertEquals(first.getSemesters().get(0).getRegistrationStart(),
                 second.getSemesters().get(0).getRegistrationStart());
     }
