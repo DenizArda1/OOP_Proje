@@ -6,6 +6,7 @@ import edu.ytu.obs.exception.SectionNotFoundException;
 import edu.ytu.obs.model.Enrollment;
 import edu.ytu.obs.model.EnrollmentStatus;
 import edu.ytu.obs.model.Section;
+import edu.ytu.obs.model.Semester;
 import edu.ytu.obs.model.Student;
 import edu.ytu.obs.persistence.DataStore;
 import edu.ytu.obs.persistence.FilePersistenceManager;
@@ -19,7 +20,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: enforced reference identity (==) in verifySectionExists and findActiveEnrollment so deleted/recreated Section instances with the same ID are rejected
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: enforced reference identity (==) on Section lookup and blocked drop() when the section's semester registration period is closed
 public class EnrollmentManager {
     private final DataStore dataStore;
     private final PrerequisiteChecker prerequisiteChecker;
@@ -145,6 +146,10 @@ public class EnrollmentManager {
                 sectionLock.lock();
                 try {
                     verifySectionExists(section);
+                    Semester semester = section.getSemester();
+                    if (semester == null || !semester.isRegistrationOpen()) {
+                        throw new EnrollmentException("Registration is currently closed for the section's semester");
+                    }
 
                     Enrollment activeEnrollment = findActiveEnrollment(student, section);
                     if (activeEnrollment == null) {

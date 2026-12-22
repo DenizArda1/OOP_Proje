@@ -6,6 +6,7 @@ import edu.ytu.obs.model.Course;
 import edu.ytu.obs.model.DayOfWeek;
 import edu.ytu.obs.model.Enrollment;
 import edu.ytu.obs.model.EnrollmentStatus;
+import edu.ytu.obs.model.Keys;
 import edu.ytu.obs.model.Section;
 import edu.ytu.obs.model.Semester;
 import edu.ytu.obs.model.Student;
@@ -41,7 +42,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: added mutual selection clearing between sectionTable and activeEnrollmentsList so Drop never drops a stale table selection, and added Semester filter scoping active credits
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: used Keys.fold for locale-safe Turkish search matching (e.g. "ışık" matches "Işık"), mutual selection clearing on Drop, and Semester filter scoping active credits
 public class CourseSearchView extends BorderPane {
 
     private static final String ALL_DAYS_OPTION = "All Days";
@@ -356,41 +357,49 @@ public class CourseSearchView extends BorderPane {
 
     private void applyFilters() {
         Semester selectedSemester = semesterFilterCombo.getValue();
-        String courseQuery = courseCodeFilterField.getText() == null
-                ? "" : courseCodeFilterField.getText().trim().toLowerCase(Locale.ROOT);
-        String instrQuery = instructorFilterField.getText() == null
-                ? "" : instructorFilterField.getText().trim().toLowerCase(Locale.ROOT);
+        String courseQuery = courseCodeFilterField.getText();
+        String instrQuery = instructorFilterField.getText();
         String daySelection = dayFilterCombo.getValue();
 
         List<Section> matches = new ArrayList<>();
         for (Section sec : dataStore.getSections()) {
-            if (selectedSemester != null && !selectedSemester.equals(sec.getSemester())) {
+            if (!matchesSectionFilter(sec, selectedSemester, courseQuery, instrQuery, daySelection)) {
                 continue;
-            }
-            if (!courseQuery.isEmpty()) {
-                String code = sec.getCourse().getCourseCode().toLowerCase(Locale.ROOT);
-                String title = sec.getCourse().getTitle().toLowerCase(Locale.ROOT);
-                if (!code.contains(courseQuery) && !title.contains(courseQuery)) {
-                    continue;
-                }
-            }
-            if (!instrQuery.isEmpty()) {
-                String instr = sec.getInstructorName() == null
-                        ? "" : sec.getInstructorName().toLowerCase(Locale.ROOT);
-                if (!instr.contains(instrQuery)) {
-                    continue;
-                }
-            }
-            if (daySelection != null && !ALL_DAYS_OPTION.equals(daySelection)) {
-                DayOfWeek requiredDay = DayOfWeek.valueOf(daySelection);
-                boolean hasDay = sec.getTimeSlots().stream().anyMatch(ts -> ts.getDay() == requiredDay);
-                if (!hasDay) {
-                    continue;
-                }
             }
             matches.add(sec);
         }
         filteredSections.setAll(matches);
+    }
+
+    static boolean matchesSectionFilter(Section sec,
+                                        Semester selectedSemester,
+                                        String courseQueryRaw,
+                                        String instructorQueryRaw,
+                                        String daySelection) {
+        if (selectedSemester != null && !selectedSemester.equals(sec.getSemester())) {
+            return false;
+        }
+        String courseQuery = courseQueryRaw == null ? "" : Keys.fold(courseQueryRaw);
+        if (!courseQuery.isEmpty()) {
+            String code = Keys.fold(sec.getCourse().getCourseCode());
+            String title = Keys.fold(sec.getCourse().getTitle());
+            if ((code == null || !code.contains(courseQuery))
+                    && (title == null || !title.contains(courseQuery))) {
+                return false;
+            }
+        }
+        String instrQuery = instructorQueryRaw == null ? "" : Keys.fold(instructorQueryRaw);
+        if (!instrQuery.isEmpty()) {
+            String instr = sec.getInstructorName() == null ? "" : Keys.fold(sec.getInstructorName());
+            if (!instr.contains(instrQuery)) {
+                return false;
+            }
+        }
+        if (daySelection != null && !ALL_DAYS_OPTION.equals(daySelection)) {
+            DayOfWeek requiredDay = DayOfWeek.valueOf(daySelection);
+            return sec.getTimeSlots().stream().anyMatch(ts -> ts.getDay() == requiredDay);
+        }
+        return true;
     }
 
     private List<Enrollment> getActiveEnrollments(Semester semesterFilter) {

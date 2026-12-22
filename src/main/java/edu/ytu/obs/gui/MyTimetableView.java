@@ -9,6 +9,7 @@ import edu.ytu.obs.model.Semester;
 import edu.ytu.obs.model.Student;
 import edu.ytu.obs.model.TimeSlot;
 import edu.ytu.obs.persistence.DataStore;
+import edu.ytu.obs.service.TimetableConflictChecker;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -44,6 +45,7 @@ public class MyTimetableView extends BorderPane {
 
     private final Student student;
     private final DataStore dataStore;
+    private final TimetableConflictChecker conflictChecker = new TimetableConflictChecker();
     private final ComboBox<Semester> semesterCombo;
     private final GridPane timetableGrid;
     private final Label conflictWarningBanner;
@@ -304,28 +306,20 @@ public class MyTimetableView extends BorderPane {
     }
 
     private Set<String> detectConflictingSectionPairs(List<Section> activeSections) {
-        Set<String> pairs = new HashSet<>();
-        for (int i = 0; i < activeSections.size(); i++) {
-            for (int j = i + 1; j < activeSections.size(); j++) {
-                Section a = activeSections.get(i);
-                Section b = activeSections.get(j);
-                if (sectionsOverlap(a, b)) {
-                    pairs.add(a.getSectionId() + " with " + b.getSectionId());
+        Set<String> pairs = new LinkedHashSet<>();
+        for (Section sec : activeSections) {
+            for (Section conflict : conflictChecker.findStudentConflicts(student, sec)) {
+                if (!sec.equals(conflict) && activeSections.contains(conflict)) {
+                    String first = sec.getSectionId();
+                    String second = conflict.getSectionId();
+                    String ordered = first.compareTo(second) <= 0
+                            ? first + " with " + second
+                            : second + " with " + first;
+                    pairs.add(ordered);
                 }
             }
         }
         return pairs;
-    }
-
-    private boolean sectionsOverlap(Section a, Section b) {
-        for (TimeSlot slotA : a.getTimeSlots()) {
-            for (TimeSlot slotB : b.getTimeSlots()) {
-                if (slotA.overlapsWith(slotB)) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private Label createHeaderCell(String text) {

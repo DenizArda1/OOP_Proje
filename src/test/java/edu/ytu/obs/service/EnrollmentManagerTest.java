@@ -300,6 +300,70 @@ class EnrollmentManagerTest {
         assertEquals(1, newInstance.getEnrolledCount());
     }
 
+    @Test
+    void drop_whenRegistrationClosed_throwsEnrollmentExceptionAndKeepsEnrollmentActive() {
+        Section section = new Section("BLM2012-CL", sampleCourse, openSemester, "Dr. Yildiz", 30);
+        dataStore.getSections().add(section);
+        Student student = new Student("22011101", "Deniz", "Sanal", "hash", 2);
+
+        Enrollment enrollment = enrollmentManager.enroll(student, section);
+        assertEquals(1, section.getEnrolledCount());
+
+        // Close registration window and verify drop() is rejected
+        openSemester.setRegistrationStart(LocalDate.now().minusDays(10));
+        openSemester.setRegistrationEnd(LocalDate.now().minusDays(1));
+
+        assertThrows(EnrollmentException.class, () -> enrollmentManager.drop(student, section));
+        assertEquals(1, section.getEnrolledCount());
+        assertEquals(EnrollmentStatus.ACTIVE, enrollment.getStatus());
+    }
+
+    @Test
+    void enrollUnsynchronized_concurrentThreadsIntoQuota15Section_demonstratesRaceCondition() throws InterruptedException {
+        boolean raceObserved = false;
+        for (int attempt = 0; attempt < 5 && !raceObserved; attempt++) {
+            DataStore localStore = new DataStore();
+            localStore.getSemesters().add(openSemester);
+            localStore.getCourses().add(sampleCourse);
+            Section section = new Section("BLM2012-UNSYNC", sampleCourse, openSemester, "Dr. Race", 15);
+            localStore.getSections().add(section);
+
+            EnrollmentManager unsyncManager = new EnrollmentManager(
+                    localStore, new PrerequisiteChecker(), new TimetableConflictChecker());
+
+            int threadCount = 80;
+            CountDownLatch ready = new CountDownLatch(threadCount);
+            CountDownLatch start = new CountDownLatch(1);
+            CountDownLatch done = new CountDownLatch(threadCount);
+
+            for (int i = 1; i <= threadCount; i++) {
+                Student s = new Student(String.format("2299%04d", i), "S" + i, "L" + i, "pass", 2);
+                localStore.getStudents().add(s);
+                new Thread(() -> {
+                    ready.countDown();
+                    try {
+                        start.await();
+                        unsyncManager.enrollUnsynchronized(s, section);
+                    } catch (EnrollmentException | InterruptedException ignored) {
+                    } finally {
+                        done.countDown();
+                    }
+                }).start();
+            }
+
+            ready.await(5, TimeUnit.SECONDS);
+            start.countDown();
+            assertTrue(done.await(10, TimeUnit.SECONDS));
+
+            int actualActive = localStore.getEnrollments().size();
+            int reportedCount = section.getEnrolledCount();
+            if (actualActive > section.getQuota() || reportedCount > section.getQuota() || reportedCount != actualActive) {
+                raceObserved = true;
+            }
+        }
+        assertTrue(raceObserved, "Unsynchronized concurrent enrollment must exhibit over-enrollment or lost updates");
+    }
+
     private List<Student> createStudents(int count) {
         List<Student> list = new ArrayList<>(count);
         for (int i = 1; i <= count; i++) {

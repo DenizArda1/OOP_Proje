@@ -1,11 +1,13 @@
 package edu.ytu.obs.model;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: added semester-scoped getCurrentTotalCredits(Semester), non-blank studentId validation, year bound (1..4), and CopyOnWriteArrayList defensive copy
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: filtered getCompletedCourses() to passing grades only (>= DC), added semester-scoped getCurrentTotalCredits(Semester), non-blank studentId validation, and year bound (1..4)
 public class Student extends User {
     public static final int MIN_YEAR = 1;
     public static final int MAX_YEAR = 4;
@@ -63,10 +65,16 @@ public class Student extends User {
     }
 
     /**
-     * Exposes completed/taken courses with their latest letter grades as required by Section 1b.
+     * Exposes passed (completed) courses with their latest passing letter grades as required by Section 1b.
      */
     public Map<Course, LetterGrade> getCompletedCourses() {
-        return transcript.getLatestGradesByCourse();
+        Map<Course, LetterGrade> passed = new LinkedHashMap<>();
+        for (Map.Entry<Course, LetterGrade> entry : transcript.getLatestGradesByCourse().entrySet()) {
+            if (entry.getValue() != null && entry.getValue().isPassing()) {
+                passed.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return Collections.unmodifiableMap(passed);
     }
 
     /**

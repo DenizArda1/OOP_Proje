@@ -31,12 +31,13 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.BiConsumer;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Aligned simulation course codes and titles with YTU Computer Engineering catalogue in InitialData
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: evaluated over-enrollment/lost-update warnings only after all simulation threads finish to eliminate transient mid-run false alarms, and extracted runSimulationBatch for JUnit verification
 public class SimulationView extends BorderPane {
 
-    private static final int TOTAL_STUDENTS = 200;
-    private static final int[] SECTION_QUOTAS = {60, 20, 20, 30, 40};
+    static final int TOTAL_STUDENTS = 200;
+    static final int[] SECTION_QUOTAS = {60, 20, 20, 30, 40};
     private static final String[] COURSE_CODES = {"BLM2012", "BLM2611", "BLM2642", "BLM2011", "MAT1071"};
     private static final String[] COURSE_TITLES = {
             "Object Oriented Programming",
@@ -59,6 +60,9 @@ public class SimulationView extends BorderPane {
             "BLM2011-01 (Statistics and Probability)",
             "MAT1071-01 (Mathematics 1)"
     };
+
+    record SimulationResult(List<Section> sections, int[] actualCounts, boolean inconsistencyDetected) {
+    }
 
     private final CheckBox synchronizedCheckBox;
     private final Button runSimulationButton;
@@ -123,7 +127,33 @@ public class SimulationView extends BorderPane {
             row.reset();
         }
 
-        // Build isolated simulation DataStore so real student enrollments are untouched
+        AtomicBoolean uiRefreshPending = new AtomicBoolean(false);
+        Thread coordinatorThread = new Thread(() -> {
+            SimulationResult finalResult = runSimulationBatch(useSynchronization, (simSections, simStore) -> {
+                if (uiRefreshPending.compareAndSet(false, true)) {
+                    Platform.runLater(() -> {
+                        uiRefreshPending.set(false);
+                        updateBarsLive(simSections, countActualActive(simSections, simStore), false);
+                    });
+                }
+            });
+
+            Platform.runLater(() -> {
+                updateBarsLive(finalResult.sections(), finalResult.actualCounts(), true);
+                runSimulationButton.setDisable(false);
+                synchronizedCheckBox.setDisable(false);
+            });
+        }, "Simulation-Coordinator-Thread");
+        coordinatorThread.setDaemon(true);
+        coordinatorThread.start();
+    }
+
+    /**
+     * Executes one full 200-thread simulation batch against an isolated DataStore and returns the final snapshot.
+     * Package-private so JUnit 5 tests can verify both synchronized and unsynchronized simulation runs directly.
+     */
+    static SimulationResult runSimulationBatch(boolean useSynchronization,
+                                               BiConsumer<List<Section>, DataStore> onProgress) {
         DataStore simStore = new DataStore();
         Semester openSem = new Semester("2026-2027 Fall", LocalDate.now().minusDays(2), LocalDate.now().plusDays(5));
         simStore.getSemesters().add(openSem);
@@ -147,68 +177,77 @@ public class SimulationView extends BorderPane {
         EnrollmentManager simManager = new EnrollmentManager(
                 simStore, new PrerequisiteChecker(), new TimetableConflictChecker());
 
-        Thread coordinatorThread = new Thread(() -> {
-            CountDownLatch readyLatch = new CountDownLatch(TOTAL_STUDENTS);
-            CountDownLatch startGate = new CountDownLatch(1);
-            CountDownLatch doneLatch = new CountDownLatch(TOTAL_STUDENTS);
-            AtomicBoolean uiRefreshPending = new AtomicBoolean(false);
+        CountDownLatch readyLatch = new CountDownLatch(TOTAL_STUDENTS);
+        CountDownLatch startGate = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(TOTAL_STUDENTS);
 
-            for (int i = 0; i < TOTAL_STUDENTS; i++) {
-                final Student student = simStudents.get(i);
-                Thread studentThread = new Thread(() -> {
-                    readyLatch.countDown();
-                    try {
-                        startGate.await();
-                        // Small random jitter (0..2.5 ms) so threads collide around quota boundaries realistically
-                        LockSupport.parkNanos(ThreadLocalRandom.current().nextLong(0, 2_500_000L));
-                        int sectionIndex = pickRandomSectionIndex();
-                        Section chosenSection = simSections.get(sectionIndex);
+        for (int i = 0; i < TOTAL_STUDENTS; i++) {
+            final Student student = simStudents.get(i);
+            Thread studentThread = new Thread(() -> {
+                readyLatch.countDown();
+                try {
+                    startGate.await();
+                    LockSupport.parkNanos(ThreadLocalRandom.current().nextLong(0, 2_500_000L));
+                    int sectionIndex = pickRandomSectionIndex();
+                    Section chosenSection = simSections.get(sectionIndex);
 
-                        if (useSynchronization) {
-                            simManager.enroll(student, chosenSection);
-                        } else {
-                            simManager.enrollUnsynchronized(student, chosenSection);
-                        }
-                    } catch (EnrollmentException ignored) {
-                        // Expected when quota fills up
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                    } finally {
-                        if (uiRefreshPending.compareAndSet(false, true)) {
-                            Platform.runLater(() -> {
-                                uiRefreshPending.set(false);
-                                updateBarsLive(simSections, simStore, false);
-                            });
-                        }
-                        doneLatch.countDown();
+                    if (useSynchronization) {
+                        simManager.enroll(student, chosenSection);
+                    } else {
+                        simManager.enrollUnsynchronized(student, chosenSection);
                     }
-                }, "Student-Sim-Thread-" + (i + 1));
-                studentThread.start();
-            }
+                } catch (EnrollmentException ignored) {
+                    // Expected when quota fills up
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    if (onProgress != null) {
+                        onProgress.accept(simSections, simStore);
+                    }
+                    doneLatch.countDown();
+                }
+            }, "Student-Sim-Thread-" + (i + 1));
+            studentThread.start();
+        }
 
-            try {
-                readyLatch.await();
-                startGate.countDown();
-                doneLatch.await();
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-            }
+        try {
+            readyLatch.await();
+            startGate.countDown();
+            doneLatch.await();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
 
-            Platform.runLater(() -> {
-                updateBarsLive(simSections, simStore, true);
-                runSimulationButton.setDisable(false);
-                synchronizedCheckBox.setDisable(false);
-            });
-        }, "Simulation-Coordinator-Thread");
-        coordinatorThread.setDaemon(true);
-        coordinatorThread.start();
+        int[] actualCounts = countActualActive(simSections, simStore);
+        boolean inconsistency = false;
+        for (int i = 0; i < simSections.size(); i++) {
+            Section sec = simSections.get(i);
+            if (sec.getEnrolledCount() > sec.getQuota()
+                    || actualCounts[i] > sec.getQuota()
+                    || sec.getEnrolledCount() != actualCounts[i]) {
+                inconsistency = true;
+                break;
+            }
+        }
+        return new SimulationResult(simSections, actualCounts, inconsistency);
     }
 
-    /**
-     * Randomly selects one of the 5 sections, weighting choice proportionally to quota so all 5 sections
-     * (including the 60-quota section) experience heavy contention from the 200 concurrent student threads.
-     */
-    private int pickRandomSectionIndex() {
+    private static int[] countActualActive(List<Section> sections, DataStore simStore) {
+        int[] actualCounts = new int[sections.size()];
+        for (Enrollment e : simStore.getEnrollments()) {
+            if (e.getStatus() == EnrollmentStatus.ACTIVE) {
+                for (int i = 0; i < sections.size(); i++) {
+                    if (sections.get(i) == e.getSection()) {
+                        actualCounts[i]++;
+                        break;
+                    }
+                }
+            }
+        }
+        return actualCounts;
+    }
+
+    private static int pickRandomSectionIndex() {
         int roll = ThreadLocalRandom.current().nextInt(100);
         if (roll < 38) return 0; // Quota 60 (~76 attempts)
         if (roll < 52) return 1; // Quota 20 (~28 attempts)
@@ -217,20 +256,9 @@ public class SimulationView extends BorderPane {
         return 4;                // Quota 40 (~36 attempts)
     }
 
-    private void updateBarsLive(List<Section> sections, DataStore simStore, boolean finished) {
+    private void updateBarsLive(List<Section> sections, int[] actualCounts, boolean finished) {
         StringBuilder summary = new StringBuilder();
         boolean inconsistencyDetected = false;
-
-        int[] actualCounts = new int[sections.size()];
-        // Lock-free snapshot iteration over DataStore's thread-safe CopyOnWriteArrayList
-        for (Enrollment e : simStore.getEnrollments()) {
-            if (e.getStatus() == EnrollmentStatus.ACTIVE) {
-                int idx = sections.indexOf(e.getSection());
-                if (idx >= 0) {
-                    actualCounts[idx]++;
-                }
-            }
-        }
 
         for (int i = 0; i < sections.size(); i++) {
             Section sec = sections.get(i);
@@ -238,21 +266,28 @@ public class SimulationView extends BorderPane {
             int actual = actualCounts[i];
             int quota = sec.getQuota();
 
-            boolean overQuota = reported > quota || actual > quota;
-            boolean lostUpdate = reported != actual;
+            // Evaluate race-condition warnings ONLY once all threads finish so separate mid-flight reads
+            // of enrolledCount vs enrollments list never flash false-positive "LOST UPDATE!" during synchronized runs
+            boolean overQuota = finished && (reported > quota || actual > quota);
+            boolean lostUpdate = finished && (reported != actual);
             if (overQuota || lostUpdate) {
                 inconsistencyDetected = true;
             }
 
-            barRows.get(i).update(reported, actual, quota, overQuota, lostUpdate);
+            barRows.get(i).update(reported, actual, quota, finished, overQuota, lostUpdate);
 
-            summary.append(String.format("%s -> Enrolled Count: %d/%d | Actual Active Records: %d",
-                    SECTION_CODES[i], reported, quota, actual));
-            if (overQuota) {
-                summary.append(" [OVER-ENROLLMENT!]");
-            }
-            if (lostUpdate) {
-                summary.append(" [LOST UPDATE!]");
+            if (finished) {
+                summary.append(String.format("%s -> Enrolled Count: %d/%d | Actual Active Records: %d",
+                        SECTION_CODES[i], reported, quota, actual));
+                if (overQuota) {
+                    summary.append(" [OVER-ENROLLMENT!]");
+                }
+                if (lostUpdate) {
+                    summary.append(" [LOST UPDATE!]");
+                }
+            } else {
+                summary.append(String.format("%s -> Enrolling... %d/%d",
+                        SECTION_CODES[i], reported, quota));
             }
             if (i < sections.size() - 1) {
                 summary.append("\n");
@@ -310,8 +345,8 @@ public class SimulationView extends BorderPane {
             countBadgeLabel.setStyle("-fx-font-family: monospace; -fx-font-weight: bold; -fx-text-fill: #333333;");
         }
 
-        void update(int reportedCount, int actualCount, int quota, boolean overQuota, boolean lostUpdate) {
-            int displayMax = Math.max(reportedCount, actualCount);
+        void update(int reportedCount, int actualCount, int quota, boolean finished, boolean overQuota, boolean lostUpdate) {
+            int displayMax = finished ? Math.max(reportedCount, actualCount) : reportedCount;
             double progress = quota == 0 ? 0.0 : Math.min(1.0, (double) displayMax / quota);
             progressBar.setProgress(progress);
 
@@ -319,7 +354,7 @@ public class SimulationView extends BorderPane {
                 progressBar.setStyle("-fx-accent: #D32F2F;");
                 countBadgeLabel.setText(String.format("Count: %d/%d (Actual: %d) !", reportedCount, quota, actualCount));
                 countBadgeLabel.setStyle("-fx-font-family: monospace; -fx-font-weight: bold; -fx-text-fill: #D32F2F;");
-            } else if (reportedCount == quota) {
+            } else if (finished && reportedCount == quota) {
                 progressBar.setStyle("-fx-accent: #2E7D32;");
                 countBadgeLabel.setText(String.format("%d / %d (FULL)", reportedCount, quota));
                 countBadgeLabel.setStyle("-fx-font-family: monospace; -fx-font-weight: bold; -fx-text-fill: #2E7D32;");
