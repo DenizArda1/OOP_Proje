@@ -8,7 +8,12 @@ import java.util.Objects;
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
 // AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — non-negative credits check, read-only getPrerequisites, validated copying setPrerequisites, self/cycle rejection in addPrerequisite, volatile fields and copy-on-write prerequisites
 // AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: blank title and target year outside 1..4 rejected; code trimmed and compared ignoring case
+// AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: prerequisite check and write under one shared lock, so two threads cannot create a cycle or lose an addition
 public class Course {
+    // One lock for all courses: a cycle involves several courses, so a lock per course would not prevent it.
+    // Always the last lock taken (persistence lock -> Student -> Section.lock -> this); no other lock is taken inside.
+    private static final Object PREREQUISITE_LOCK = new Object();
+
     private String courseCode;
     // volatile: changed by SectionManager under the write lock, read without a lock by enrollment rules and screens
     private volatile String title;
@@ -73,17 +78,21 @@ public class Course {
         if (prerequisites == null) {
             throw new IllegalArgumentException("prerequisites must not be null");
         }
-        List<Course> copy = new ArrayList<>();
-        for (Course candidate : prerequisites) {
-            if (candidate == null) {
-                throw new IllegalArgumentException("prerequisites must not contain null");
+        // Copied before locking, so the caller's list is not used while the lock is held.
+        List<Course> requested = new ArrayList<>(prerequisites);
+        synchronized (PREREQUISITE_LOCK) {
+            List<Course> copy = new ArrayList<>();
+            for (Course candidate : requested) {
+                if (candidate == null) {
+                    throw new IllegalArgumentException("prerequisites must not contain null");
+                }
+                validateNoCycle(candidate);
+                if (!copy.contains(candidate)) {
+                    copy.add(candidate);
+                }
             }
-            validateNoCycle(candidate);
-            if (!copy.contains(candidate)) {
-                copy.add(candidate);
-            }
+            this.prerequisites = copy;
         }
-        this.prerequisites = copy;
     }
 
     // Adds a prerequisite (null/duplicate ignored); rejects itself and cycles such as A -> B -> A.
@@ -91,14 +100,17 @@ public class Course {
         if (course == null) {
             return;
         }
-        validateNoCycle(course);
-        if (!this.prerequisites.contains(course)) {
-            List<Course> copy = new ArrayList<>(this.prerequisites);
-            copy.add(course);
-            this.prerequisites = copy;
+        synchronized (PREREQUISITE_LOCK) {
+            validateNoCycle(course);
+            if (!this.prerequisites.contains(course)) {
+                List<Course> copy = new ArrayList<>(this.prerequisites);
+                copy.add(course);
+                this.prerequisites = copy;
+            }
         }
     }
 
+    // Call only while holding PREREQUISITE_LOCK.
     private void validateNoCycle(Course candidate) {
         if (this.equals(candidate)) {
             throw new IllegalArgumentException(
