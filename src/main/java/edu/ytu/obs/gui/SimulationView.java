@@ -32,17 +32,32 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 21.12.2026 — UI texts translated to English; coalesced concurrent JavaFX UI refresh requests via AtomicBoolean uiRefreshPending
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Aligned simulation course codes and titles with YTU Computer Engineering catalogue in InitialData
 public class SimulationView extends BorderPane {
 
     private static final int TOTAL_STUDENTS = 200;
     private static final int[] SECTION_QUOTAS = {60, 20, 20, 30, 40};
+    private static final String[] COURSE_CODES = {"BLM2012", "BLM2611", "BLM2642", "BLM2011", "MAT1071"};
+    private static final String[] COURSE_TITLES = {
+            "Object Oriented Programming",
+            "Logic Circuits",
+            "Differential Equations for Computer Engineers",
+            "Statistics and Probability",
+            "Mathematics 1"
+    };
+    private static final String[] SECTION_IDS = {
+            "BLM2012-01",
+            "BLM2611-01",
+            "BLM2642-01",
+            "BLM2011-01",
+            "MAT1071-01"
+    };
     private static final String[] SECTION_CODES = {
-            "BLM2012-1 (Object Oriented Programming)",
-            "BLM2021-1 (Data Structures)",
-            "BLM2021-2 (Data Structures)",
-            "MAT1071-1 (Calculus I)",
-            "FIZ1001-1 (Physics I)"
+            "BLM2012-01 (Object Oriented Programming)",
+            "BLM2611-01 (Logic Circuits)",
+            "BLM2642-01 (Differential Equations for Computer Engineers)",
+            "BLM2011-01 (Statistics and Probability)",
+            "MAT1071-01 (Mathematics 1)"
     };
 
     private final CheckBox synchronizedCheckBox;
@@ -115,9 +130,9 @@ public class SimulationView extends BorderPane {
 
         List<Section> simSections = new ArrayList<>();
         for (int i = 0; i < SECTION_QUOTAS.length; i++) {
-            Course c = new Course("SIM" + (i + 1), SECTION_CODES[i], 3, 1);
+            Course c = new Course(COURSE_CODES[i], COURSE_TITLES[i], 3, 2);
             simStore.getCourses().add(c);
-            Section sec = new Section("SEC-" + (i + 1), c, openSem, "Prof. Sim " + (i + 1), SECTION_QUOTAS[i]);
+            Section sec = new Section(SECTION_IDS[i], c, openSem, "Prof. Sim " + (i + 1), SECTION_QUOTAS[i]);
             simStore.getSections().add(sec);
             simSections.add(sec);
         }

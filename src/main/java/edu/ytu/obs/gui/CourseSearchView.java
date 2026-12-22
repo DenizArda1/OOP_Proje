@@ -7,6 +7,7 @@ import edu.ytu.obs.model.DayOfWeek;
 import edu.ytu.obs.model.Enrollment;
 import edu.ytu.obs.model.EnrollmentStatus;
 import edu.ytu.obs.model.Section;
+import edu.ytu.obs.model.Semester;
 import edu.ytu.obs.model.Student;
 import edu.ytu.obs.model.TimeSlot;
 import edu.ytu.obs.persistence.DataStore;
@@ -21,6 +22,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Separator;
 import javafx.scene.control.SplitPane;
@@ -39,7 +41,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 21.12.2026 — UI texts translated to English; verified filter predicates, 28-credit live counter, and Alert dialogs
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: added mutual selection clearing between sectionTable and activeEnrollmentsList so Drop never drops a stale table selection, and added Semester filter scoping active credits
 public class CourseSearchView extends BorderPane {
 
     private static final String ALL_DAYS_OPTION = "All Days";
@@ -50,13 +52,14 @@ public class CourseSearchView extends BorderPane {
     private final Runnable onEnrollmentChanged;
     private final Runnable onViewTimetableRequested;
 
+    private final ComboBox<Semester> semesterFilterCombo;
     private final TextField courseCodeFilterField;
     private final TextField instructorFilterField;
     private final ComboBox<String> dayFilterCombo;
 
     private final TableView<Section> sectionTable;
     private final ObservableList<Section> filteredSections;
-    private final ListView<String> activeEnrollmentsList;
+    private final ListView<Enrollment> activeEnrollmentsList;
     private final Label studentCreditLabel;
 
     public CourseSearchView(Student student,
@@ -76,14 +79,17 @@ public class CourseSearchView extends BorderPane {
         Label headerLabel = new Label("Course Search & Enrollment");
         headerLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
 
+        semesterFilterCombo = createSemesterCombo();
+        semesterFilterCombo.setOnAction(e -> refreshView());
+
         courseCodeFilterField = new TextField();
         courseCodeFilterField.setPromptText("Course code or title (e.g. BLM2012)");
-        courseCodeFilterField.setPrefWidth(220);
+        courseCodeFilterField.setPrefWidth(200);
         courseCodeFilterField.textProperty().addListener((obs, oldV, newV) -> applyFilters());
 
         instructorFilterField = new TextField();
         instructorFilterField.setPromptText("Instructor (e.g. Dr. Yildiz)");
-        instructorFilterField.setPrefWidth(190);
+        instructorFilterField.setPrefWidth(175);
         instructorFilterField.textProperty().addListener((obs, oldV, newV) -> applyFilters());
 
         dayFilterCombo = new ComboBox<>();
@@ -98,6 +104,7 @@ public class CourseSearchView extends BorderPane {
         clearFiltersButton.setOnAction(e -> clearFilters());
 
         HBox filterBar = new HBox(10,
+                new Label("Semester:"), semesterFilterCombo,
                 new Label("Course:"), courseCodeFilterField,
                 new Label("Instructor:"), instructorFilterField,
                 new Label("Day:"), dayFilterCombo,
@@ -112,8 +119,21 @@ public class CourseSearchView extends BorderPane {
         sectionTable = createSectionTable();
         sectionTable.setItems(filteredSections);
 
-        activeEnrollmentsList = new ListView<>();
+        activeEnrollmentsList = createActiveEnrollmentsListView();
         activeEnrollmentsList.setPrefWidth(270);
+
+        // Mutually exclusive selection so clicking an item on one side clears any stale selection on the other
+        sectionTable.getSelectionModel().selectedItemProperty().addListener((obs, oldSel, newSel) -> {
+            if (newSel != null) {
+                activeEnrollmentsList.getSelectionModel().clearSelection();
+            }
+        });
+        activeEnrollmentsList.getSelectionModel().selectedItemProperty().addListener((obs, oldSel, newSel) -> {
+            if (newSel != null) {
+                sectionTable.getSelectionModel().clearSelection();
+            }
+        });
+
         Label activeListTitle = new Label("My Active Enrollments");
         activeListTitle.setStyle("-fx-font-weight: bold;");
         VBox rightSidebar = new VBox(6, activeListTitle, activeEnrollmentsList);
@@ -150,7 +170,58 @@ public class CourseSearchView extends BorderPane {
 
         setBottom(new VBox(6, new Separator(), bottomBar));
 
+        syncSemesters();
         refreshView();
+    }
+
+    private ComboBox<Semester> createSemesterCombo() {
+        ComboBox<Semester> combo = new ComboBox<>();
+        combo.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(Semester item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.getName());
+            }
+        });
+        combo.setButtonCell(new ListCell<>() {
+            @Override
+            protected void updateItem(Semester item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.getName());
+            }
+        });
+        return combo;
+    }
+
+    private ListView<Enrollment> createActiveEnrollmentsListView() {
+        ListView<Enrollment> listView = new ListView<>();
+        listView.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(Enrollment item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null || item.getSection() == null) {
+                    setText(null);
+                } else {
+                    Section s = item.getSection();
+                    setText(s.getSectionId() + " — " + s.getCourse().getTitle()
+                            + " (" + s.getCourse().getCredits() + " cr)");
+                }
+            }
+        });
+        return listView;
+    }
+
+    private void syncSemesters() {
+        Semester previous = semesterFilterCombo.getValue();
+        List<Semester> available = new ArrayList<>(dataStore.getSemesters());
+        semesterFilterCombo.setItems(FXCollections.observableArrayList(available));
+
+        if (previous != null && available.contains(previous)) {
+            semesterFilterCombo.setValue(previous);
+        } else if (!available.isEmpty()) {
+            Semester open = available.stream().filter(Semester::isRegistrationOpen).findFirst().orElse(available.get(0));
+            semesterFilterCombo.setValue(open);
+        }
     }
 
     private TableView<Section> createSectionTable() {
@@ -246,16 +317,11 @@ public class CourseSearchView extends BorderPane {
     }
 
     private Section resolveSelectedSectionForDrop() {
-        Section tableSelection = sectionTable.getSelectionModel().getSelectedItem();
-        if (tableSelection != null) {
-            return tableSelection;
+        Enrollment activeSelection = activeEnrollmentsList.getSelectionModel().getSelectedItem();
+        if (activeSelection != null && activeSelection.getSection() != null) {
+            return activeSelection.getSection();
         }
-        int activeIdx = activeEnrollmentsList.getSelectionModel().getSelectedIndex();
-        List<Enrollment> activeList = getActiveEnrollments();
-        if (activeIdx >= 0 && activeIdx < activeList.size()) {
-            return activeList.get(activeIdx).getSection();
-        }
-        return null;
+        return sectionTable.getSelectionModel().getSelectedItem();
     }
 
     private void clearFilters() {
@@ -266,30 +332,30 @@ public class CourseSearchView extends BorderPane {
     }
 
     public void refreshView() {
+        if (semesterFilterCombo.getItems().size() != dataStore.getSemesters().size()) {
+            syncSemesters();
+        }
         applyFilters();
         sectionTable.refresh();
 
-        List<String> activeItems = new ArrayList<>();
-        for (Enrollment e : getActiveEnrollments()) {
-            Section s = e.getSection();
-            activeItems.add(s.getSectionId() + " — " + s.getCourse().getTitle()
-                    + " (" + s.getCourse().getCredits() + " cr)");
-        }
-        activeEnrollmentsList.setItems(FXCollections.observableArrayList(activeItems));
+        Semester selectedSemester = semesterFilterCombo.getValue();
+        activeEnrollmentsList.setItems(FXCollections.observableArrayList(getActiveEnrollments(selectedSemester)));
 
         double gpa = student.getTranscript().computeGpa();
+        int activeCredits = student.getCurrentTotalCredits(selectedSemester);
         studentCreditLabel.setText(String.format(Locale.US,
                 "%s %s (Year %d | GPA: %.2f)   |   Active Credits: %d / %d",
                 student.getName(),
                 student.getSurname(),
                 student.getYear(),
                 gpa,
-                student.getCurrentTotalCredits(),
+                activeCredits,
                 CreditLimitRule.DEFAULT_MAX_CREDITS
         ));
     }
 
     private void applyFilters() {
+        Semester selectedSemester = semesterFilterCombo.getValue();
         String courseQuery = courseCodeFilterField.getText() == null
                 ? "" : courseCodeFilterField.getText().trim().toLowerCase(Locale.ROOT);
         String instrQuery = instructorFilterField.getText() == null
@@ -298,6 +364,9 @@ public class CourseSearchView extends BorderPane {
 
         List<Section> matches = new ArrayList<>();
         for (Section sec : dataStore.getSections()) {
+            if (selectedSemester != null && !selectedSemester.equals(sec.getSemester())) {
+                continue;
+            }
             if (!courseQuery.isEmpty()) {
                 String code = sec.getCourse().getCourseCode().toLowerCase(Locale.ROOT);
                 String title = sec.getCourse().getTitle().toLowerCase(Locale.ROOT);
@@ -324,9 +393,12 @@ public class CourseSearchView extends BorderPane {
         filteredSections.setAll(matches);
     }
 
-    private List<Enrollment> getActiveEnrollments() {
+    private List<Enrollment> getActiveEnrollments(Semester semesterFilter) {
         return student.getCurrentEnrollments().stream()
-                .filter(e -> e != null && e.getStatus() == EnrollmentStatus.ACTIVE && e.getSection() != null)
+                .filter(e -> e != null
+                        && e.getStatus() == EnrollmentStatus.ACTIVE
+                        && e.getSection() != null
+                        && (semesterFilter == null || semesterFilter.equals(e.getSection().getSemester())))
                 .collect(Collectors.toList());
     }
 

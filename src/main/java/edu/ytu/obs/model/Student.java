@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — Corrected after review: enforced undergraduate year upper bound (1..4) and backed currentEnrollments with thread-safe CopyOnWriteArrayList defensive copy
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: added semester-scoped getCurrentTotalCredits(Semester), non-blank studentId validation, year bound (1..4), and CopyOnWriteArrayList defensive copy
 public class Student extends User {
     public static final int MIN_YEAR = 1;
     public static final int MAX_YEAR = 4;
@@ -15,11 +15,18 @@ public class Student extends User {
     private List<Enrollment> currentEnrollments;
 
     public Student(String studentId, String name, String surname, String password, int year) {
-        super(studentId, name, surname, password);
+        super(validateStudentId(studentId), name, surname, password);
         validateYear(year);
         this.year = year;
         this.transcript = new Transcript();
         this.currentEnrollments = new CopyOnWriteArrayList<>();
+    }
+
+    private static String validateStudentId(String studentId) {
+        if (studentId == null || studentId.isBlank()) {
+            throw new IllegalArgumentException("studentId cannot be null or blank");
+        }
+        return studentId;
     }
 
     private static void validateYear(int year) {
@@ -31,6 +38,11 @@ public class Student extends User {
 
     public String getStudentId() {
         return id;
+    }
+
+    @Override
+    public void setId(String id) {
+        super.setId(validateStudentId(id));
     }
 
     public int getYear() {
@@ -61,6 +73,9 @@ public class Student extends User {
      * Returns true if the student's latest grade in the given course is a passing grade.
      */
     public boolean hasPassedCourse(Course course) {
+        if (course == null) {
+            return false;
+        }
         LetterGrade latestGrade = transcript.getLatestGradesByCourse().get(course);
         return latestGrade != null && latestGrade.isPassing();
     }
@@ -78,16 +93,30 @@ public class Student extends User {
     }
 
     /**
-     * Sums credits of all currently ACTIVE enrollments.
+     * Sums credits of all currently ACTIVE enrollments across all semesters.
      */
     public int getCurrentTotalCredits() {
+        return sumActiveCredits(null);
+    }
+
+    /**
+     * Sums credits of currently ACTIVE enrollments belonging to the given semester
+     * (or all active enrollments if semester is null).
+     */
+    public int getCurrentTotalCredits(Semester semester) {
+        return sumActiveCredits(semester);
+    }
+
+    private int sumActiveCredits(Semester semesterFilter) {
         int total = 0;
         for (Enrollment enrollment : currentEnrollments) {
             if (enrollment != null
                     && enrollment.getStatus() == EnrollmentStatus.ACTIVE
                     && enrollment.getSection() != null
                     && enrollment.getSection().getCourse() != null) {
-                total += enrollment.getSection().getCourse().getCredits();
+                if (semesterFilter == null || semesterFilter.equals(enrollment.getSection().getSemester())) {
+                    total += enrollment.getSection().getCourse().getCredits();
+                }
             }
         }
         return total;

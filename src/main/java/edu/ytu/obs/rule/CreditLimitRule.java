@@ -7,7 +7,7 @@ import edu.ytu.obs.model.Student;
 
 import java.util.Objects;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified 28-credit semester boundary enforcement
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: scoped 28-credit limit check to the target section's semester
 public class CreditLimitRule implements EnrollmentRule {
     public static final int DEFAULT_MAX_CREDITS = 28;
 
@@ -34,7 +34,8 @@ public class CreditLimitRule implements EnrollmentRule {
         Objects.requireNonNull(section, "section cannot be null");
         Course course = Objects.requireNonNull(section.getCourse(), "section course cannot be null");
 
-        int projectedCredits = student.getCurrentTotalCredits() + course.getCredits();
+        int currentSemesterCredits = student.getCurrentTotalCredits(section.getSemester());
+        int projectedCredits = currentSemesterCredits + course.getCredits();
         if (projectedCredits > maxCredits) {
             throw new EnrollmentException(
                     "Credit limit exceeded: projected " + projectedCredits + " credits exceeds maximum " + maxCredits);

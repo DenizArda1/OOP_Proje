@@ -120,6 +120,43 @@ class PrerequisiteCheckerTest {
 
         Student validStudent = new Student("22011006", "Valid", "Student", "1234", 4);
         assertThrows(IllegalArgumentException.class, () -> validStudent.setYear(99));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Student("   ", "Blank", "Id", "1234", 1));
+    }
+
+    @Test
+    void checkEligibility_activeEnrollmentsInPastSemester_doNotBlockNewSemester() {
+        // Active 28 credits and same course in a previous semester must not block enrollment in a new open semester
+        Semester pastSemester = new Semester(
+                "2025-2026 Spring",
+                LocalDate.now().minusMonths(6),
+                LocalDate.now().minusMonths(5)
+        );
+        Student student = new Student("22011007", "Ece", "Yildiz", "1234", 2);
+
+        // Fill 28 active credits in pastSemester, including introCourse
+        Section pastIntro = new Section("BLM1011-OLD", introCourse, pastSemester, "Dr. Old", 40);
+        student.getCurrentEnrollments().add(new Enrollment(
+                "ENR-OLD-1", student, pastIntro, LocalDateTime.now().minusMonths(6), EnrollmentStatus.ACTIVE));
+        for (int i = 1; i <= 6; i++) {
+            Course pastCourse = new Course("OLD" + i, "Old Course " + i, 4, 1);
+            Section pastSec = new Section("OLD-SEC-" + i, pastCourse, pastSemester, "Dr. Old", 40);
+            student.getCurrentEnrollments().add(new Enrollment(
+                    "ENR-OLD-C" + i, student, pastSec, LocalDateTime.now().minusMonths(6), EnrollmentStatus.ACTIVE));
+        }
+        assertEquals(28, student.getCurrentTotalCredits(pastSemester));
+        assertEquals(0, student.getCurrentTotalCredits(openSemester));
+
+        // Enrolling into introCourse in the new openSemester succeeds
+        Section currentIntro = new Section("BLM1011-NEW", introCourse, openSemester, "Dr. New", 40);
+        assertDoesNotThrow(() -> prerequisiteChecker.checkEligibility(student, currentIntro));
+
+        // Duplicate ACTIVE enrollment within the SAME openSemester is still blocked
+        student.getCurrentEnrollments().add(new Enrollment(
+                "ENR-NEW-1", student, currentIntro, LocalDateTime.now(), EnrollmentStatus.ACTIVE));
+        Section anotherSectionSameCourse = new Section("BLM1011-NEW2", introCourse, openSemester, "Dr. New2", 40);
+        assertThrows(EnrollmentException.class,
+                () -> prerequisiteChecker.checkEligibility(student, anotherSectionSameCourse));
     }
 
     private void enrollActively(Student student, Course course, String sectionId) {

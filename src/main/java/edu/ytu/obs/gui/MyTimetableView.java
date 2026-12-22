@@ -5,12 +5,17 @@ import edu.ytu.obs.model.DayOfWeek;
 import edu.ytu.obs.model.Enrollment;
 import edu.ytu.obs.model.EnrollmentStatus;
 import edu.ytu.obs.model.Section;
+import edu.ytu.obs.model.Semester;
 import edu.ytu.obs.model.Student;
 import edu.ytu.obs.model.TimeSlot;
+import edu.ytu.obs.persistence.DataStore;
+import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
 import javafx.scene.layout.BorderPane;
@@ -25,27 +30,38 @@ import javafx.scene.layout.VBox;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 21.12.2026 — Corrected after review: fixed false-positive yellow conflict cell on back-to-back sub-hour slots (e.g. 09:30-11:30 and 11:30-13:30 sharing 11:00-12:00) by checking pairwise overlapsWith inside cellWindow
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: added Semester selector filtering active sections per semester so courses from different semesters do not falsely conflict on the weekly grid
 public class MyTimetableView extends BorderPane {
 
     private static final int START_HOUR = 8;
     private static final int END_HOUR = 18;
 
     private final Student student;
+    private final DataStore dataStore;
+    private final ComboBox<Semester> semesterCombo;
     private final GridPane timetableGrid;
     private final Label conflictWarningBanner;
 
     public MyTimetableView(Student student) {
+        this(student, null);
+    }
+
+    public MyTimetableView(Student student, DataStore dataStore) {
         this.student = Objects.requireNonNull(student, "student cannot be null");
+        this.dataStore = dataStore;
         setPadding(new Insets(14));
 
         Label titleLabel = new Label("My Weekly Timetable (08:00 – 18:00)");
         titleLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+
+        semesterCombo = createSemesterCombo();
+        semesterCombo.setOnAction(e -> renderGrid());
 
         Button refreshButton = new Button("Refresh Timetable");
         refreshButton.setOnAction(e -> refreshTimetable());
@@ -53,7 +69,7 @@ public class MyTimetableView extends BorderPane {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox headerRow = new HBox(12, titleLabel, spacer, refreshButton);
+        HBox headerRow = new HBox(10, titleLabel, spacer, new Label("Semester:"), semesterCombo, refreshButton);
         headerRow.setAlignment(Pos.CENTER_LEFT);
 
         conflictWarningBanner = new Label();
@@ -79,6 +95,48 @@ public class MyTimetableView extends BorderPane {
         setCenter(scrollPane);
 
         refreshTimetable();
+    }
+
+    private ComboBox<Semester> createSemesterCombo() {
+        ComboBox<Semester> combo = new ComboBox<>();
+        combo.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(Semester item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.getName());
+            }
+        });
+        combo.setButtonCell(new ListCell<>() {
+            @Override
+            protected void updateItem(Semester item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.getName());
+            }
+        });
+        return combo;
+    }
+
+    private void syncSemesters() {
+        Semester current = semesterCombo.getValue();
+        Set<Semester> all = new LinkedHashSet<>();
+        if (dataStore != null) {
+            all.addAll(dataStore.getSemesters());
+        }
+        for (Enrollment e : student.getCurrentEnrollments()) {
+            if (e != null && e.getStatus() == EnrollmentStatus.ACTIVE
+                    && e.getSection() != null && e.getSection().getSemester() != null) {
+                all.add(e.getSection().getSemester());
+            }
+        }
+        List<Semester> list = new ArrayList<>(all);
+        semesterCombo.setItems(FXCollections.observableArrayList(list));
+
+        if (current != null && list.contains(current)) {
+            semesterCombo.setValue(current);
+        } else if (!list.isEmpty()) {
+            Semester open = list.stream().filter(Semester::isRegistrationOpen).findFirst().orElse(list.get(0));
+            semesterCombo.setValue(open);
+        }
     }
 
     private void configureGridConstraints() {
@@ -107,6 +165,11 @@ public class MyTimetableView extends BorderPane {
     }
 
     public void refreshTimetable() {
+        syncSemesters();
+        renderGrid();
+    }
+
+    private void renderGrid() {
         timetableGrid.getChildren().clear();
 
         // Column headers: Time + MON..FRI
@@ -116,7 +179,7 @@ public class MyTimetableView extends BorderPane {
             timetableGrid.add(createHeaderCell(formatDayTitle(days[d])), d + 1, 0);
         }
 
-        List<Section> activeSections = getActiveSections();
+        List<Section> activeSections = filterActiveSectionsBySemester(student, semesterCombo.getValue());
         Set<String> conflictingPairs = detectConflictingSectionPairs(activeSections);
 
         for (int hour = START_HOUR; hour < END_HOUR; hour++) {
@@ -163,7 +226,6 @@ public class MyTimetableView extends BorderPane {
 
         boolean hasConflict = hasCellConflict(matchingSections, cellWindow);
         if (hasConflict) {
-            // Yellow background warning directly as chosen by Deniz Arda Şanal
             box.setStyle("-fx-background-color: #FFF176; -fx-border-color: #FBC02D; -fx-border-width: 2;");
             Label warnBadge = new Label("CONFLICT!");
             warnBadge.setStyle("-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #5D4037;");
@@ -181,6 +243,20 @@ public class MyTimetableView extends BorderPane {
             box.getChildren().add(secLabel);
         }
         return box;
+    }
+
+    /**
+     * Returns active sections of the student belonging to the selected semester
+     * (or all active sections if semesterFilter is null).
+     */
+    static List<Section> filterActiveSectionsBySemester(Student student, Semester semesterFilter) {
+        return student.getCurrentEnrollments().stream()
+                .filter(e -> e != null
+                        && e.getStatus() == EnrollmentStatus.ACTIVE
+                        && e.getSection() != null
+                        && (semesterFilter == null || semesterFilter.equals(e.getSection().getSemester())))
+                .map(Enrollment::getSection)
+                .collect(Collectors.toList());
     }
 
     /**
@@ -250,13 +326,6 @@ public class MyTimetableView extends BorderPane {
             }
         }
         return false;
-    }
-
-    private List<Section> getActiveSections() {
-        return student.getCurrentEnrollments().stream()
-                .filter(e -> e != null && e.getStatus() == EnrollmentStatus.ACTIVE && e.getSection() != null)
-                .map(Enrollment::getSection)
-                .collect(Collectors.toList());
     }
 
     private Label createHeaderCell(String text) {

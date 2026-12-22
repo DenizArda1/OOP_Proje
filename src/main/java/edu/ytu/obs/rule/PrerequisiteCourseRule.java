@@ -5,11 +5,12 @@ import edu.ytu.obs.model.Course;
 import edu.ytu.obs.model.Enrollment;
 import edu.ytu.obs.model.EnrollmentStatus;
 import edu.ytu.obs.model.Section;
+import edu.ytu.obs.model.Semester;
 import edu.ytu.obs.model.Student;
 
 import java.util.Objects;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 19.12.2026 — No corrections after review; verified prerequisite passing check, duplicate ACTIVE block, and repeat-course eligibility
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: scoped duplicate ACTIVE course check to the candidate section's semester
 public class PrerequisiteCourseRule implements EnrollmentRule {
 
     @Override
@@ -17,12 +18,14 @@ public class PrerequisiteCourseRule implements EnrollmentRule {
         Objects.requireNonNull(student, "student cannot be null");
         Objects.requireNonNull(section, "section cannot be null");
         Course targetCourse = Objects.requireNonNull(section.getCourse(), "section course cannot be null");
+        Semester targetSemester = section.getSemester();
 
-        // Block duplicate ACTIVE enrollment in the same course during the current semester
+        // Block duplicate ACTIVE enrollment in the same course during the same semester
         for (Enrollment enrollment : student.getCurrentEnrollments()) {
             if (enrollment != null
                     && enrollment.getStatus() == EnrollmentStatus.ACTIVE
                     && enrollment.getSection() != null
+                    && Objects.equals(targetSemester, enrollment.getSection().getSemester())
                     && targetCourse.equals(enrollment.getSection().getCourse())) {
                 throw new EnrollmentException(
                         "Student is already actively enrolled in course: " + targetCourse.getCourseCode());

@@ -19,7 +19,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 20.12.2026 — Added outermost FilePersistenceManager readLock to enroll/drop (order: persistence readLock -> Student -> Section.lock)
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Corrected after review: enforced reference identity (==) in verifySectionExists and findActiveEnrollment so deleted/recreated Section instances with the same ID are rejected
 public class EnrollmentManager {
     private final DataStore dataStore;
     private final PrerequisiteChecker prerequisiteChecker;
@@ -177,17 +177,20 @@ public class EnrollmentManager {
     }
 
     private void verifySectionExists(Section section) {
-        if (!dataStore.getSections().contains(section)) {
-            throw new SectionNotFoundException(
-                    "Section does not exist in DataStore: " + section.getSectionId());
+        for (Section registered : dataStore.getSections()) {
+            if (registered == section) {
+                return;
+            }
         }
+        throw new SectionNotFoundException(
+                "Section does not exist in DataStore: " + section.getSectionId());
     }
 
     private Enrollment findActiveEnrollment(Student student, Section section) {
         for (Enrollment enrollment : student.getCurrentEnrollments()) {
             if (enrollment != null
                     && enrollment.getStatus() == EnrollmentStatus.ACTIVE
-                    && section.equals(enrollment.getSection())) {
+                    && enrollment.getSection() == section) {
                 return enrollment;
             }
         }

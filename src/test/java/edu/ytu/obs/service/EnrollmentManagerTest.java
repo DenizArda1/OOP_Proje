@@ -276,6 +276,30 @@ class EnrollmentManagerTest {
         assertEquals(1, section.getEnrolledCount());
     }
 
+    @Test
+    void enrollAndDrop_deletedSectionRecreatedWithSameId_rejectsStaleSectionInstance() {
+        // Proves verifySectionExists checks reference identity (==) rather than sectionId equality
+        Section oldInstance = new Section("BLM2012-01", sampleCourse, openSemester, "Dr. Old", 30);
+        dataStore.getSections().add(oldInstance);
+
+        // Remove old instance and register a brand-new Section object with the exact same sectionId
+        dataStore.getSections().remove(oldInstance);
+        Section newInstance = new Section("BLM2012-01", sampleCourse, openSemester, "Dr. New", 30);
+        dataStore.getSections().add(newInstance);
+
+        Student student = new Student("22011100", "Deniz", "Sanal", "hash", 2);
+
+        // Enrolling with the deleted stale reference must fail even though sectionId matches newInstance
+        assertThrows(SectionNotFoundException.class, () -> enrollmentManager.enroll(student, oldInstance));
+        assertEquals(0, newInstance.getEnrolledCount());
+
+        // Enrolling with the registered newInstance succeeds, while dropping via stale reference still fails
+        enrollmentManager.enroll(student, newInstance);
+        assertEquals(1, newInstance.getEnrolledCount());
+        assertThrows(SectionNotFoundException.class, () -> enrollmentManager.drop(student, oldInstance));
+        assertEquals(1, newInstance.getEnrolledCount());
+    }
+
     private List<Student> createStudents(int count) {
         List<Student> list = new ArrayList<>(count);
         for (int i = 1; i <= count; i++) {

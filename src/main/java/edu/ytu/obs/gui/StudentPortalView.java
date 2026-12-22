@@ -6,7 +6,7 @@ import edu.ytu.obs.service.EnrollmentManager;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 
-// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 21.12.2026 — UI texts translated to English and tab-switch refresh added
+// AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 22.12.2026 — Passed DataStore into MyTimetableView for multi-semester filtering
 public class StudentPortalView extends TabPane {
 
     private final CourseSearchView courseSearchView;
@@ -16,7 +16,7 @@ public class StudentPortalView extends TabPane {
     public StudentPortalView(Student student, DataStore dataStore, EnrollmentManager enrollmentManager) {
         setTabClosingPolicy(TabClosingPolicy.UNAVAILABLE);
 
-        this.myTimetableView = new MyTimetableView(student);
+        this.myTimetableView = new MyTimetableView(student, dataStore);
         this.simulationView = new SimulationView();
 
         Tab timetableTab = new Tab("My Timetable", myTimetableView);
