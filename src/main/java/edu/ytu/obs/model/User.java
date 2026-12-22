@@ -3,6 +3,7 @@ package edu.ytu.obs.model;
 import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
+// AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Blank ids are rejected
 public abstract class User {
     protected String id;
     protected String name;
@@ -10,10 +11,17 @@ public abstract class User {
     protected String password;
 
     protected User(String id, String name, String surname, String password) {
-        this.id = id;
+        this.id = requireId(id);
         this.name = name;
         this.surname = surname;
         this.password = password;
+    }
+
+    private static String requireId(String id) {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("user id must not be blank");
+        }
+        return id;
     }
 
     public String getId() {
@@ -21,7 +29,7 @@ public abstract class User {
     }
 
     public void setId(String id) {
-        this.id = id;
+        this.id = requireId(id);
     }
 
     public String getName() {

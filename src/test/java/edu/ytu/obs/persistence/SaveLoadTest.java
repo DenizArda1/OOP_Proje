@@ -575,4 +575,16 @@ class SaveLoadTest {
         assertEquals(1, files.loadAll(loaded, dir).rejectedRows());
         assertTrue(loaded.getSections().stream().noneMatch(s -> s.getSectionId().equals("BAD-01")));
     }
+
+    // AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Added this test
+    @Test
+    void load_staffWithBlankId_isRejected() throws Exception {
+        createInitialData();
+        append("staff.csv", " ,Ali,Veli,hash,Officer");
+
+        DataStore loaded = new DataStore();
+        assertEquals(1, files.loadAll(loaded, dir).rejectedRows());
+        assertEquals(1, loaded.getStaffMembers().size());
+        assertThrows(IllegalArgumentException.class, () -> loaded.getStaffMembers().get(0).setId(null));
+    }
 }
