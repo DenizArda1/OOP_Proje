@@ -23,6 +23,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML service stub generated
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — async report on one background thread: snapshot under the write lock, lock-free computation, queue with at most one waiting report
+// AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Removed the unnamed semester check; a semester always has a name now
 public class ReportGenerator {
     public static final long DEFAULT_DELAY_MILLIS = 3000;
     private static final String UNASSIGNED = "(unassigned)";
@@ -177,7 +178,7 @@ public class ReportGenerator {
     private Report compute(Snapshot snapshot) {
         Map<String, List<Section>> bySemester = new TreeMap<>();
         for (Section section : snapshot.sections()) {
-            bySemester.computeIfAbsent(semesterName(section.getSemester()), k -> new ArrayList<>()).add(section);
+            bySemester.computeIfAbsent(section.getSemester().getName(), k -> new ArrayList<>()).add(section);
         }
         List<SemesterReport> parts = new ArrayList<>();
         for (Map.Entry<String, List<Section>> entry : bySemester.entrySet()) {
@@ -275,9 +276,5 @@ public class ReportGenerator {
     private static int availableMinutesPerWeek() {
         int perDay = (int) Duration.between(TimeSlot.EARLIEST_START, TimeSlot.LATEST_END).toMinutes();
         return DayOfWeek.values().length * perDay;
-    }
-
-    private static String semesterName(Semester semester) {
-        return semester.getName() == null ? "(unnamed semester)" : semester.getName();
     }
 }

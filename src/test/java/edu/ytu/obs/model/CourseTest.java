@@ -1,5 +1,7 @@
 package edu.ytu.obs.model;
 
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -194,5 +196,44 @@ class CourseTest {
         } catch (RuntimeException | Error e) {
             unexpected.compareAndSet(null, e);
         }
+    }
+
+    // AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Added the tests below
+    @Test
+    void credits_above30_throwsInSetterAndConstructor() {
+        Course course = new Course("X1", "Title", Course.MAX_CREDITS, 1);
+        assertThrows(IllegalArgumentException.class, () -> course.setCredits(31));
+        assertThrows(IllegalArgumentException.class, () -> new Course("X2", "Title", Integer.MAX_VALUE, 1));
+        assertEquals(30, course.getCredits());
+    }
+
+    @Test
+    void removePrerequisite_removesIt_andUnknownOneThrows() {
+        Course a = new Course("A", "Title", 3, 1);
+        Course b = new Course("B", "Title", 3, 1);
+        a.addPrerequisite(b);
+
+        a.removePrerequisite(b);
+
+        assertTrue(a.getPrerequisites().isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> a.removePrerequisite(b));
+        b.addPrerequisite(a); // no longer a cycle
+    }
+
+    // Two courses per layer, each needing both courses below: the search took twice as long with every layer.
+    @Test
+    void addPrerequisite_deepLayeredNetwork_isCheckedQuickly() {
+        List<Course> below = List.of();
+        for (int i = 0; i < 60; i++) {
+            Course x = new Course("X" + i, "Title", 3, 1);
+            Course y = new Course("Y" + i, "Title", 3, 1);
+            x.setPrerequisites(below);
+            y.setPrerequisites(below);
+            below = List.of(x, y);
+        }
+        Course top = new Course("TOP", "Title", 3, 1);
+        Course last = below.get(0);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> top.addPrerequisite(last));
     }
 }

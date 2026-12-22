@@ -154,4 +154,14 @@ class TimeSlotTest {
         assertThrows(IllegalArgumentException.class, () -> new TimeSlot(DayOfWeek.MON, null, ten));
         assertThrows(IllegalArgumentException.class, () -> new TimeSlot(DayOfWeek.MON, nine, null));
     }
+
+    // AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Added the tests below
+    @Test
+    void parse_lowerCaseDayAndExtraSpaces_isAccepted_andBadDayIsExplained() {
+        assertEquals(TimeSlot.parse("MON 09:00-11:00"), TimeSlot.parse("  mon   09:00-11:00 "));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> TimeSlot.parse("SUN 09:00-11:00"));
+        assertTrue(e.getMessage().contains("MON, TUE, WED, THU or FRI"), e.getMessage());
+    }
 }

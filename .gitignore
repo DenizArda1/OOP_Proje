@@ -14,6 +14,7 @@ replay_pid*
 data/
 data.tmp/
 data.old/
+data.lock
 
 # IDE files
 .idea/

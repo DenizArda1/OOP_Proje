@@ -42,6 +42,7 @@ import java.util.stream.Collectors;
 
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — admin screen: courses, sections, classrooms, registration period and asynchronous report; UI texts translated to English
 // AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: staff are told which students a time or credit change affects
+// AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Added buttons to remove a prerequisite, remove a classroom and add a semester
 // Every change goes through SectionManager; the screen never calls setters on registered objects.
 public class AdminView extends TabPane {
     private final DataStore store;
@@ -109,7 +110,11 @@ public class AdminView extends TabPane {
         Button addPrerequisite = button("Add prerequisite to selected",
                 () -> manager.addPrerequisite(selected(table, "course"), chosen(prerequisite, "prerequisite")));
 
-        return page(table, row(code, title, credits, year, add, update), row(prerequisite, addPrerequisite));
+        Button removePrerequisite = button("Remove prerequisite from selected",
+                () -> manager.removePrerequisite(selected(table, "course"), chosen(prerequisite, "prerequisite")));
+
+        return page(table, row(code, title, credits, year, add, update),
+                row(prerequisite, addPrerequisite, removePrerequisite));
     }
 
     // ---------- sections ----------
@@ -174,9 +179,11 @@ public class AdminView extends TabPane {
         });
         Button assign = button("Assign classroom to selected",
                 () -> manager.assignClassroom(selected(table, "section"), chosen(room, "classroom")));
+        Button unassign = button("Remove classroom from selected",
+                () -> manager.unassignClassroom(selected(table, "section")));
 
         return page(table, row(id, course, semester, instructor, quota),
-                row(slots, add, update, delete), row(room, assign));
+                row(slots, add, update, delete), row(room, assign, unassign));
     }
 
     // A new, unregistered Section carrying the form values; SectionManager copies them onto the registered one.
@@ -249,7 +256,14 @@ public class AdminView extends TabPane {
                     start == null || start.isAfter(yesterday) ? yesterday : start, yesterday);
         });
 
-        VBox box = new VBox(12, row(registrationSemester, open, close), registrationStatus);
+        TextField newSemester = field("New semester (2026-2027 Spring)");
+        newSemester.setPrefColumnCount(20);
+        Button addSemester = button("Add semester", () -> {
+            manager.createSemester(newSemester.getText());
+            newSemester.clear();
+        });
+
+        VBox box = new VBox(12, row(registrationSemester, open, close), registrationStatus, row(newSemester, addSemester));
         box.setPadding(new Insets(12));
         return box;
     }
@@ -258,6 +272,10 @@ public class AdminView extends TabPane {
         Semester s = registrationSemester == null ? null : registrationSemester.getValue();
         if (s == null) {
             registrationStatus.setText("Select a semester.");
+            return;
+        }
+        if (s.getRegistrationStart() == null || s.getRegistrationEnd() == null) {
+            registrationStatus.setText("Registration has not been opened yet.  (currently CLOSED)");
             return;
         }
         registrationStatus.setText("Registration dates: " + s.getRegistrationStart() + " — " + s.getRegistrationEnd()

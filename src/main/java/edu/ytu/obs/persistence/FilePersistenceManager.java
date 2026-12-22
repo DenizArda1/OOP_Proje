@@ -3,6 +3,9 @@ package edu.ytu.obs.persistence;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -32,6 +35,7 @@ import java.util.stream.Stream;
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML persistence stub generated
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — singleton with one fair read/write lock; CSV saveAll/loadAll through a temporary folder, recovery, initial data and auto-save
 // AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: no saving after rejected rows; non-UTF-8 files named in the error; data folder next to the jar (project folder for a jar in target); default admin when no staff was loaded
+// AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Added a lock file against a second copy; fixed saving and loading problems
 public class FilePersistenceManager {
     // Created eagerly when the class is loaded, which the JVM does exactly once and thread-safely.
     private static final FilePersistenceManager INSTANCE = new FilePersistenceManager();
@@ -45,7 +49,7 @@ public class FilePersistenceManager {
     private static final String BOM = "\uFEFF";
 
     // Read lock: enrollment, drop and section changes (they may run in parallel).
-    // Write lock: loadAll, the snapshot of saveAll, report snapshots and classroom capacity changes (nothing else runs meanwhile).
+    // Write lock: loadAll, the snapshot of saveAll, report snapshots, section updates, course and capacity changes (nothing else runs meanwhile).
     // Never request the write lock while holding the read lock: the read lock cannot be upgraded and the thread would wait forever.
     // Fair mode: the lock is granted in arrival order, so a waiting writer is not overtaken by a stream of new readers.
     private final ReadWriteLock rwLock = new ReentrantReadWriteLock(true);
@@ -58,6 +62,9 @@ public class FilePersistenceManager {
 
     // Folders whose last load left rows out; saving there would erase those rows. Guarded by saveLock.
     private final Set<Path> blockedDirs = new HashSet<>();
+
+    // Held while the application runs; the operating system frees it even after a crash. Guarded by this object's monitor.
+    private FileLock appLock;
 
     private FilePersistenceManager() {
     }
@@ -100,7 +107,9 @@ public class FilePersistenceManager {
             // Files are written without the write lock: they only use the text taken above.
             writeFolder(dir, files);
         } catch (IOException e) {
-            throw new UncheckedIOException("Save failed; the previous data is kept", e);
+            throw new UncheckedIOException(Files.isDirectory(dir)
+                    ? "Save failed; the previous data is kept"
+                    : "Save failed; cannot write to " + key(dir), e);
         } finally {
             saveLock.unlock();
         }
@@ -110,7 +119,7 @@ public class FilePersistenceManager {
         return loadAll(store, DEFAULT_DIR);
     }
 
-    // Fills an empty store. With no data folder, creates the initial data and saves it at once.
+    // Fills an empty store. With no data folder, or a folder never saved to, creates the initial data and saves it at once.
     public LoadResult loadAll(DataStore store, Path dir) {
         if (!store.getCourses().isEmpty() || !store.getSections().isEmpty() || !store.getClassrooms().isEmpty()
                 || !store.getSemesters().isEmpty() || !store.getStudents().isEmpty()
@@ -120,21 +129,23 @@ public class FilePersistenceManager {
         saveLock.lock();
         try {
             boolean created;
+            boolean defaultAdminAdded = false;
             int rejectedRows = 0;
             Lock writeLock = rwLock.writeLock();
             writeLock.lock();
             try {
                 recover(dir);
-                created = !Files.isDirectory(dir);
+                created = !Files.isDirectory(dir) || neverSavedTo(dir);
                 if (created) {
                     InitialData.fill(store, LocalDate.now());
                 } else {
                     List<DataFiles.Rejected> rejected = DataFiles.load(store, readFiles(dir));
-                    appendRejected(dir, rejected);
+                    writeRejected(dir, rejected);
                     rejectedRows = rejected.size();
                     if (store.getStaffMembers().isEmpty()) {
                         // Without any staff account nobody could manage the data.
                         InitialData.addAdmin(store);
+                        defaultAdminAdded = true;
                     }
                 }
                 if (rejectedRows > 0) {
@@ -149,11 +160,55 @@ public class FilePersistenceManager {
                 // saveLock is reentrant; the write lock is no longer held, so the lock order is kept.
                 save(store, dir, () -> { });
             }
-            return new LoadResult(rejectedRows, created);
+            return new LoadResult(rejectedRows, created, defaultAdminAdded);
         } catch (IOException e) {
             throw new UncheckedIOException("Load failed", e);
         } finally {
             saveLock.unlock();
+        }
+    }
+
+    public boolean lockDataFolder() {
+        return lockDataFolder(DEFAULT_DIR);
+    }
+
+    // False if another running copy uses the folder: each copy would overwrite what the other one saved.
+    // The lock file is next to the folder, because the folder itself is replaced at every save.
+    synchronized boolean lockDataFolder(Path dir) {
+        FileChannel channel = null;
+        try {
+            Path file = sibling(key(dir), ".lock");
+            Files.createDirectories(file.getParent());
+            channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+            FileLock lock = channel.tryLock();
+            if (lock != null) {
+                appLock = lock;
+                return true;
+            }
+        } catch (OverlappingFileLockException e) {
+            // Already locked by this program; handled like a lock held by another one.
+        } catch (IOException e) {
+            closeQuietly(channel);
+            throw new UncheckedIOException("cannot write next to " + key(dir), e);
+        }
+        closeQuietly(channel);
+        return false;
+    }
+
+    synchronized void unlockDataFolder() {
+        if (appLock != null) {
+            closeQuietly(appLock.acquiredBy());
+            appLock = null;
+        }
+    }
+
+    private static void closeQuietly(AutoCloseable resource) {
+        try {
+            if (resource != null) {
+                resource.close();
+            }
+        } catch (Exception e) {
+            // Nothing was written through it, so nothing is lost.
         }
     }
 
@@ -198,10 +253,8 @@ public class FilePersistenceManager {
         for (Map.Entry<String, String> file : files.entrySet()) {
             Files.writeString(tmp.resolve(file.getKey()), BOM + file.getValue(), StandardCharsets.UTF_8);
         }
-        // rejected.csv is not part of the data; carry it over so it is not lost.
-        if (Files.exists(dir.resolve(REJECTED))) {
-            Files.copy(dir.resolve(REJECTED), tmp.resolve(REJECTED));
-        }
+        // Everything else in the folder (rejected.csv, a user's backup) is carried over so it is not lost.
+        copyOtherFiles(dir, tmp, files.keySet());
         Files.createFile(tmp.resolve(COMPLETE));
 
         if (Files.exists(dir)) {
@@ -215,7 +268,29 @@ public class FilePersistenceManager {
             }
             throw e;
         }
-        deleteTree(old);
+        // The new data is in place, so a leftover old folder must not turn the save into a failure.
+        tryDeleteTree(old);
+    }
+
+    private static void copyOtherFiles(Path dir, Path tmp, Set<String> dataFiles) throws IOException {
+        if (!Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> paths = Files.walk(dir)) {
+            for (Path p : paths.toList()) {
+                Path relative = dir.relativize(p);
+                String top = relative.getName(0).toString();
+                if (!p.equals(dir) && !dataFiles.contains(top) && !top.equals(COMPLETE)) {
+                    Files.copy(p, tmp.resolve(relative));
+                }
+            }
+        }
+    }
+
+    // A folder without the COMPLETE mark and without any data file, for example one made by hand.
+    private static boolean neverSavedTo(Path dir) {
+        return !Files.exists(dir.resolve(COMPLETE))
+                && DataFiles.HEADERS.keySet().stream().noneMatch(name -> Files.exists(dir.resolve(name)));
     }
 
     // Finishes or undoes a swap that a crash interrupted.
@@ -230,8 +305,8 @@ public class FilePersistenceManager {
             }
         }
         if (Files.exists(dir)) {
-            deleteTree(tmp);
-            deleteTree(old);
+            tryDeleteTree(tmp);
+            tryDeleteTree(old);
         }
     }
 
@@ -253,22 +328,19 @@ public class FilePersistenceManager {
         return files;
     }
 
-    private static void appendRejected(Path dir, List<DataFiles.Rejected> rejected) throws IOException {
+    // Replaces the list of the previous load: the files are unchanged since then, so the same rows would repeat.
+    private static void writeRejected(Path dir, List<DataFiles.Rejected> rejected) throws IOException {
         if (rejected.isEmpty()) {
             return;
         }
-        Path file = dir.resolve(REJECTED);
-        StringBuilder text = new StringBuilder();
-        if (!Files.exists(file)) {
-            text.append(BOM).append(Csv.line(List.of("time", "file", "line", "reason", "row")));
-        }
+        StringBuilder text = new StringBuilder(BOM);
+        text.append(Csv.line(List.of("time", "file", "line", "reason", "row")));
         String time = LocalDateTime.now().withNano(0).toString();
         for (DataFiles.Rejected r : rejected) {
             text.append(Csv.line(List.of(time, r.file(), String.valueOf(r.lineNumber()),
                     r.reason() == null ? "" : r.reason(), r.raw())));
         }
-        Files.writeString(file, text.toString(), StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        Files.writeString(dir.resolve(REJECTED), text.toString(), StandardCharsets.UTF_8);
     }
 
     private static Path key(Path dir) {
@@ -309,8 +381,19 @@ public class FilePersistenceManager {
         }
         try (Stream<Path> paths = Files.walk(path)) {
             for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) {
+                // Windows refuses to delete a read-only file.
+                p.toFile().setWritable(true);
                 Files.delete(p);
             }
+        }
+    }
+
+    // For leftovers: if one stays, the next save or load tries again.
+    private static void tryDeleteTree(Path path) {
+        try {
+            deleteTree(path);
+        } catch (IOException e) {
+            // Not needed any more, so the data is not affected.
         }
     }
 

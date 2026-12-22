@@ -5,6 +5,7 @@ import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — volatile fields
+// AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Blank names and reversed dates are rejected; names ignore case
 public class Semester {
     // volatile: registration dates are changed by SectionManager and read without a lock by the registration rule
     private volatile String name;
@@ -12,7 +13,11 @@ public class Semester {
     private volatile LocalDate registrationEnd;
 
     public Semester(String name, LocalDate registrationStart, LocalDate registrationEnd) {
-        this.name = name;
+        if (registrationStart != null && registrationEnd != null && registrationEnd.isBefore(registrationStart)) {
+            throw new IllegalArgumentException(
+                    "registration end " + registrationEnd + " is before start " + registrationStart);
+        }
+        setName(name);
         this.registrationStart = registrationStart;
         this.registrationEnd = registrationEnd;
     }
@@ -21,8 +26,11 @@ public class Semester {
         return name;
     }
 
-    public void setName(String name) {
-        this.name = name;
+    public final void setName(String name) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("semester name must not be blank");
+        }
+        this.name = Keys.clean(name);
     }
 
     public LocalDate getRegistrationStart() {
@@ -52,11 +60,11 @@ public class Semester {
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof Semester semester)) return false;
-        return Objects.equals(name, semester.name);
+        return Keys.same(name, semester.name);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(name);
+        return Objects.hashCode(Keys.fold(name));
     }
 }

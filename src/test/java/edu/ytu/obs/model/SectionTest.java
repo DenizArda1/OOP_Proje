@@ -167,4 +167,21 @@ class SectionTest {
         assertThrows(IllegalArgumentException.class, () -> new Section(null, course, semester, "I", 10));
         assertThrows(IllegalArgumentException.class, () -> new Section("  ", course, semester, "I", 10));
     }
+
+    // AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Added the tests below
+    // Overlapping slots of one section were counted twice in the report.
+    @Test
+    void timeSlots_overlappingWithinOneSection_areRejectedAndOldOnesKept() {
+        Section section = new Section("S1", new Course("C1", "Title", 3, 1), new Semester("Fall", null, null), null, 10);
+        TimeSlot nineToEleven = TimeSlot.parse("MON 09:00-11:00");
+        section.setTimeSlots(List.of(nineToEleven));
+
+        assertThrows(IllegalArgumentException.class, () -> section.addTimeSlot(TimeSlot.parse("MON 10:00-12:00")));
+        assertThrows(IllegalArgumentException.class, () -> section.setTimeSlots(
+                List.of(TimeSlot.parse("TUE 09:00-11:00"), TimeSlot.parse("TUE 10:00-12:00"))));
+        assertEquals(List.of(nineToEleven), section.getTimeSlots());
+
+        section.addTimeSlot(TimeSlot.parse("MON 11:00-12:00")); // back to back is allowed
+        assertEquals(2, section.getTimeSlots().size());
+    }
 }

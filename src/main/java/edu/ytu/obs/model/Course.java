@@ -2,14 +2,19 @@ package edu.ytu.obs.model;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
 // AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — non-negative credits check, read-only getPrerequisites, validated copying setPrerequisites, self/cycle rejection in addPrerequisite, volatile fields and copy-on-write prerequisites
 // AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: blank title and target year outside 1..4 rejected; code trimmed and compared ignoring case
 // AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: prerequisite check and write under one shared lock, so two threads cannot create a cycle or lose an addition
+// AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Added removePrerequisite and a 30 credit limit; faster cycle check (visited set added back)
 public class Course {
+    public static final int MAX_CREDITS = 30;
+
     // One lock for all courses: a cycle involves several courses, so a lock per course would not prevent it.
     // Always the last lock taken (persistence lock -> Student -> Section.lock -> this); no other lock is taken inside.
     private static final Object PREREQUISITE_LOCK = new Object();
@@ -110,23 +115,36 @@ public class Course {
         }
     }
 
+    // Removes a prerequisite; a course that is not one is reported instead of being ignored.
+    public void removePrerequisite(Course course) {
+        synchronized (PREREQUISITE_LOCK) {
+            List<Course> copy = new ArrayList<>(this.prerequisites);
+            if (!copy.remove(course)) {
+                throw new IllegalArgumentException(course + " is not a prerequisite of " + courseCode);
+            }
+            this.prerequisites = copy;
+        }
+    }
+
     // Call only while holding PREREQUISITE_LOCK.
     private void validateNoCycle(Course candidate) {
         if (this.equals(candidate)) {
             throw new IllegalArgumentException(
                     "A course cannot be its own prerequisite: " + courseCode);
         }
-        if (candidate.requires(this)) {
+        if (candidate.requires(this, new HashSet<>())) {
             throw new IllegalArgumentException(
                     "Cyclic prerequisite: " + candidate.courseCode + " already requires " + courseCode);
         }
     }
 
     // AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Corrected after review: replaced the iterative chain search (Deque + visited set) with this recursive requires()
-    // True if target appears anywhere in the prerequisite chain.
-    private boolean requires(Course target) {
+    // True if target appears anywhere in the prerequisite chain. visited keeps a course that is reached
+    // along several paths from being searched again.
+    private boolean requires(Course target, Set<Course> visited) {
         for (Course prerequisite : prerequisites) {
-            if (prerequisite.equals(target) || prerequisite.requires(target)) {
+            if (prerequisite.equals(target)
+                    || (visited.add(prerequisite) && prerequisite.requires(target, visited))) {
                 return true;
             }
         }
@@ -146,9 +164,10 @@ public class Course {
         }
     }
 
-    private static void validateCredits(int credits) {
-        if (credits < 0) {
-            throw new IllegalArgumentException("credits must not be negative: " + credits);
+    // The upper bound also keeps credit sums from overflowing.
+    public static void validateCredits(int credits) {
+        if (credits < 0 || credits > MAX_CREDITS) {
+            throw new IllegalArgumentException("credits must be between 0 and " + MAX_CREDITS + ": " + credits);
         }
     }
 

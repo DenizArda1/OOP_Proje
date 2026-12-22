@@ -1,5 +1,9 @@
 package edu.ytu.obs.service;
 
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CompletableFuture;
+import edu.ytu.obs.persistence.FilePersistenceManager;
 import edu.ytu.obs.exception.SectionNotFoundException;
 import edu.ytu.obs.model.Classroom;
 import edu.ytu.obs.model.Course;
@@ -391,5 +395,102 @@ class SectionManagerTest {
         manager.updateSection(new Section("S1", oop, new Semester(fall.getName(), null, null), "I", 10));
 
         assertTrue(section.getSemester() == fall);
+    }
+
+    // AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Added the tests below
+    // The enrollment has already read A's old time when staff move A onto B's time: staff must still be told.
+    @Test
+    void updateSection_duringEnrollmentIntoAnotherSection_stillReportsTheStudent() throws Exception {
+        Section a = manager.createSection("A", oop, fall, null, 10);
+        a.setTimeSlots(List.of(TimeSlot.parse("MON 09:00-11:00")));
+        Section b = manager.createSection("B", manager.createCourse("OTHER1", "Other", 3, 2), fall, null, 10);
+        b.setTimeSlots(List.of(TimeSlot.parse("TUE 09:00-11:00")));
+        Semester open = store.getSemesters().get(store.getSemesters().indexOf(fall));
+        manager.setRegistrationPeriod(open, LocalDate.now(), LocalDate.now());
+        Student student = new Student("22011009", "Ali", "Veli", "pw", 4);
+        PrerequisiteChecker noRules = new PrerequisiteChecker(List.of());
+        new EnrollmentManager(store, noRules, new TimetableConflictChecker()).enroll(student, a);
+
+        CountDownLatch checked = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        TimetableConflictChecker pausing = new TimetableConflictChecker() {
+            @Override
+            public List<Section> findStudentConflicts(Student s, Section candidate) {
+                List<Section> conflicts = super.findStudentConflicts(s, candidate);
+                checked.countDown();
+                try {
+                    go.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return conflicts;
+            }
+        };
+        CompletableFuture<Enrollment> enrolling = CompletableFuture.supplyAsync(
+                () -> new EnrollmentManager(store, noRules, pausing).enroll(student, b));
+        assertTrue(checked.await(5, TimeUnit.SECONDS));
+        Section moved = new Section("A", oop, fall, null, 10);
+        moved.setTimeSlots(List.of(TimeSlot.parse("TUE 09:00-11:00")));
+        CompletableFuture<List<Student>> updating = CompletableFuture.supplyAsync(() -> manager.updateSection(moved));
+
+        ReentrantReadWriteLock lock = (ReentrantReadWriteLock) FilePersistenceManager.getInstance().getRwLock();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (!lock.hasQueuedThreads() && !updating.isDone() && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        go.countDown();
+        enrolling.get(5, TimeUnit.SECONDS);
+
+        assertEquals(List.of(student), updating.get(5, TimeUnit.SECONDS));
+    }
+
+    // 20 credits in one semester and 9 in another break no limit; they were added up.
+    @Test
+    void updateCourse_creditsInOtherSemester_doNotCount() {
+        Semester spring = manager.createSemester("Another Semester");
+        Course big = manager.createCourse("BIG20", "Big", 20, 2);
+        Course small = manager.createCourse("SMALL4", "Small", 4, 2);
+        Student student = new Student("22011010", "Ali", "Veli", "pw", 2);
+        for (Section s : List.of(manager.createSection("F1", big, fall, null, 10),
+                manager.createSection("S1", small, spring, null, 10))) {
+            Enrollment e = new Enrollment("E-" + s.getSectionId(), student, s, LocalDateTime.now(), EnrollmentStatus.ACTIVE);
+            student.getCurrentEnrollments().add(e);
+            store.getEnrollments().add(e);
+        }
+
+        assertTrue(manager.updateCourse(small, "Small", 9, 2).isEmpty());
+        assertEquals(List.of(student), manager.updateCourse(small, "Small", 29, 2));
+    }
+
+    // courses.csv separates prerequisites with a semicolon, so such a course could not be loaded again.
+    @Test
+    void createCourse_codeWithSemicolon_isRejected() {
+        assertThrows(IllegalArgumentException.class, () -> manager.createCourse("X;Y", "Title", 3, 1));
+    }
+
+    @Test
+    void createSemester_isClosedUntilOpened_andDuplicateIsRejected() {
+        Semester spring = manager.createSemester(" New Spring ");
+
+        assertEquals("New Spring", spring.getName());
+        assertFalse(spring.isRegistrationOpen());
+        assertThrows(IllegalArgumentException.class, () -> manager.createSemester("new spring"));
+        assertThrows(IllegalArgumentException.class, () -> manager.createSemester(" "));
+    }
+
+    @Test
+    void unassignClassroom_freesTheRoomForAnotherSection() {
+        Classroom room = manager.createClassroom("FREE1", 50, "EEF");
+        Section a = manager.createSection("A", oop, fall, null, 10);
+        Section b = manager.createSection("B", oop, fall, null, 10);
+        a.setTimeSlots(List.of(TimeSlot.parse("MON 09:00-11:00")));
+        b.setTimeSlots(List.of(TimeSlot.parse("MON 09:00-11:00")));
+        manager.assignClassroom(a, room);
+        assertThrows(IllegalArgumentException.class, () -> manager.assignClassroom(b, room));
+
+        manager.unassignClassroom(a);
+
+        assertNull(a.getClassroom());
+        manager.assignClassroom(b, room);
     }
 }

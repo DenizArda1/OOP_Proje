@@ -10,6 +10,7 @@ import java.util.concurrent.locks.ReentrantLock;
 // AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — validation, read-only time slots, section-lock setters, volatile fields, getOccupancy
 // AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: the constructor rejects a null or blank section id
 // AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: section id trimmed and compared ignoring case
+// AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Overlapping time slots in one section are rejected
 public class Section {
     private String sectionId;
     // volatile: changed by SectionManager, read without a lock by GUI screens
@@ -120,13 +121,14 @@ public class Section {
         return Collections.unmodifiableList(timeSlots);
     }
 
-    // Replaces the time slots with a copy of the given list (null list/element rejected).
+    // Replaces the time slots with a copy of the given list (null list/element and overlapping slots rejected).
     public void setTimeSlots(List<TimeSlot> timeSlots) {
         requireNotNull(timeSlots, "timeSlots");
         List<TimeSlot> copy = new ArrayList<>();
         for (TimeSlot slot : timeSlots) {
             requireNotNull(slot, "timeSlot");
             if (!copy.contains(slot)) {
+                rejectOverlap(copy, slot);
                 copy.add(slot);
             }
         }
@@ -138,7 +140,7 @@ public class Section {
         }
     }
 
-    // Adds a time slot (null rejected, duplicate ignored) by publishing a new list.
+    // Adds a time slot (null and overlap rejected, duplicate ignored) by publishing a new list.
     // The lock keeps two concurrent additions from losing one another.
     public void addTimeSlot(TimeSlot slot) {
         requireNotNull(slot, "timeSlot");
@@ -147,11 +149,20 @@ public class Section {
             if (timeSlots.contains(slot)) {
                 return;
             }
+            rejectOverlap(timeSlots, slot);
             List<TimeSlot> copy = new ArrayList<>(timeSlots);
             copy.add(slot);
             this.timeSlots = copy;
         } finally {
             lock.unlock();
+        }
+    }
+
+    private static void rejectOverlap(List<TimeSlot> existing, TimeSlot slot) {
+        for (TimeSlot other : existing) {
+            if (other.overlapsWith(slot)) {
+                throw new IllegalArgumentException("time slots of a section must not overlap: " + other + " and " + slot);
+            }
         }
     }
 

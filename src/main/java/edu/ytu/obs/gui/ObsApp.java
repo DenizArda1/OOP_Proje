@@ -29,6 +29,7 @@ import javafx.stage.Stage;
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Initial JavaFX Application entry stub
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — main window: load at start, auto-save, save on close, login and logout; UI texts translated to English
 // AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: with rejected rows there is no auto-save or save on close, and the user is told
+// AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Program cannot be opened twice; warning when the default admin is added
 public class ObsApp extends Application {
     private final DataStore store = new DataStore();
     private final FilePersistenceManager files = FilePersistenceManager.getInstance();
@@ -42,6 +43,11 @@ public class ObsApp extends Application {
     public void start(Stage stage) {
         LoadResult result;
         try {
+            if (!files.lockDataFolder()) {
+                error("The application is already open with this data folder. Close the other window first.");
+                Platform.exit();
+                return;
+            }
             result = files.loadAll(store);
         } catch (RuntimeException e) {
             error("Data could not be loaded: " + e.getMessage());
@@ -89,9 +95,13 @@ public class ObsApp extends Application {
         stage.show();
 
         if (savingOff) {
-            warning(result.rejectedRows() + " row(s) could not be read. Saving is OFF so the files stay as they are;"
+            warning(result.rejectedRows() + " row(s) or file(s) could not be read. Saving is OFF so the files stay as they are;"
                     + " changes made now will be lost. Fix the files and restart. Details: "
                     + FilePersistenceManager.DEFAULT_DIR.resolve("rejected.csv"));
+        }
+        if (result.defaultAdminAdded()) {
+            warning("No staff account could be loaded, so the default admin account with the initial password is active."
+                    + " Check staff.csv in " + FilePersistenceManager.DEFAULT_DIR.toAbsolutePath() + ".");
         }
     }
 

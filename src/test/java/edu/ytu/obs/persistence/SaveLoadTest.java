@@ -459,4 +459,120 @@ class SaveLoadTest {
         DataStore store = new DataStore();
         assertEquals(0, files.loadAll(store, dir).rejectedRows());
     }
+
+    // AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Added the tests below
+    // A lost or emptied file loaded as "no rows", and the next save made the loss permanent.
+    @Test
+    void load_missingOrEmptyFile_isReportedAndSavingIsRefused() throws Exception {
+        for (String file : DataFiles.HEADERS.keySet()) {
+            for (boolean delete : new boolean[]{true, false}) {
+                files.saveAll(store, dir);
+                String good = Files.readString(dir.resolve(file));
+                if (delete) {
+                    Files.delete(dir.resolve(file));
+                } else {
+                    Files.write(dir.resolve(file), new byte[0]);
+                }
+
+                DataStore loaded = new DataStore();
+                assertTrue(files.loadAll(loaded, dir).rejectedRows() > 0, file);
+                assertThrows(IllegalStateException.class, () -> files.saveAll(loaded, dir), file);
+
+                Files.writeString(dir.resolve(file), good);
+                assertEquals(0, files.loadAll(new DataStore(), dir).rejectedRows(), file);
+            }
+        }
+    }
+
+    @Test
+    void load_missingStaffFile_saysThatTheDefaultAdminWasAdded() throws Exception {
+        createInitialData();
+        assertFalse(files.loadAll(new DataStore(), dir).defaultAdminAdded());
+        Files.delete(dir.resolve("staff.csv"));
+
+        assertTrue(files.loadAll(new DataStore(), dir).defaultAdminAdded());
+    }
+
+    @Test
+    void load_emptyFolderMadeByHand_getsTheInitialData() throws Exception {
+        Files.createDirectories(dir);
+
+        DataStore first = new DataStore();
+
+        assertTrue(files.loadAll(first, dir).initialDataCreated());
+        assertEquals(1, first.getSemesters().size());
+    }
+
+    // The old folder could not be deleted, so every later save and the next start failed.
+    @Test
+    void save_withReadOnlyFile_succeedsAndLaterSavesWork() throws Exception {
+        files.saveAll(store, dir);
+        assertTrue(dir.resolve(DataFiles.STAFF).toFile().setReadOnly());
+        ali.setName("Changed");
+
+        files.saveAll(store, dir);
+        files.saveAll(store, dir);
+
+        DataStore loaded = new DataStore();
+        assertEquals(0, files.loadAll(loaded, dir).rejectedRows());
+        assertEquals("Changed", loaded.getStudents().get(0).getName());
+        assertFalse(Files.exists(tempDir.resolve("data.old")));
+    }
+
+    @Test
+    void save_keepsOtherFilesAndFoldersInTheDataFolder() throws Exception {
+        files.saveAll(store, dir);
+        Files.writeString(dir.resolve("backup.txt"), "mine");
+        Files.createDirectories(dir.resolve("notes"));
+        Files.writeString(dir.resolve("notes").resolve("a.txt"), "note");
+
+        files.saveAll(store, dir);
+
+        assertEquals("mine", Files.readString(dir.resolve("backup.txt")));
+        assertEquals("note", Files.readString(dir.resolve("notes").resolve("a.txt")));
+    }
+
+    @Test
+    void lockDataFolder_secondUse_isRefusedUntilTheFirstEnds() {
+        assertTrue(files.lockDataFolder(dir));
+        try {
+            assertFalse(files.lockDataFolder(dir));
+        } finally {
+            files.unlockDataFolder();
+        }
+        assertTrue(files.lockDataFolder(dir));
+        files.unlockDataFolder();
+    }
+
+    @Test
+    void rejectedList_doesNotGrowWithEveryStart() throws Exception {
+        createInitialData();
+        append("courses.csv", "BROKEN");
+        files.loadAll(new DataStore(), dir);
+        files.loadAll(new DataStore(), dir);
+
+        assertEquals(2, lines(FilePersistenceManager.REJECTED).size());
+    }
+
+    @Test
+    void load_blankOrReversedSemester_isRejected_andSemesterNameIgnoresCase() throws Exception {
+        createInitialData();
+        append("semesters.csv", ",,");
+        append("semesters.csv", "2027 Spring,2027-05-01,2027-01-01");
+        append("sections.csv", "NEW-01,BLM2012,2026-2027 FALL ,X,10,,,");
+
+        DataStore loaded = new DataStore();
+        assertEquals(2, files.loadAll(loaded, dir).rejectedRows());
+        assertEquals("NEW-01", section(loaded, "NEW-01").getSectionId());
+    }
+
+    @Test
+    void load_sectionWithOverlappingTimeSlots_isRejectedAndNotHalfLoaded() throws Exception {
+        createInitialData();
+        append("sections.csv", "BAD-01,BLM2012,2026-2027 Fall,X,10,,,MON 09:00-11:00;MON 10:00-12:00");
+
+        DataStore loaded = new DataStore();
+        assertEquals(1, files.loadAll(loaded, dir).rejectedRows());
+        assertTrue(loaded.getSections().stream().noneMatch(s -> s.getSectionId().equals("BAD-01")));
+    }
 }

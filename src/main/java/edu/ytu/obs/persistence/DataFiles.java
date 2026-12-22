@@ -31,6 +31,7 @@ import java.util.Set;
 
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — turns the DataStore into the eight CSV files and back, rejecting broken rows
 // AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: a wrong header rejects the file; duplicate, over-quota and over-capacity rows are rejected; keys match ignoring case and outer spaces
+// AI: Claude Code (Opus 5.6) — reviewed by Berrak Başak, 22.12.2026 — Missing or empty files are reported as errors; semester names ignore case
 final class DataFiles {
     static final String SEMESTERS = "semesters.csv";
     static final String CLASSROOMS = "classrooms.csv";
@@ -142,7 +143,7 @@ final class DataFiles {
 
     // ---------- load ----------
 
-    // Fills an empty store from file name -> file text (a missing file counts as empty) and returns the rejected rows.
+    // Fills an empty store from file name -> file text and returns the rejected rows (a missing or empty file counts as one).
     // Call it under the persistence write lock. Courses, classrooms and sections are created through SectionManager,
     // so each exists once; time slots and classrooms are then set directly, so data saved with a conflict still loads
     // and shows up in the report.
@@ -181,9 +182,15 @@ final class DataFiles {
         private List<Csv.Row> rows(String file) {
             List<Csv.Row> all = Csv.parse(files.getOrDefault(file, ""));
             List<Csv.Row> rows = new ArrayList<>();
+            // Every save writes all files with a header, so this one was lost or damaged. Going on as if it had no
+            // rows would erase them for good at the next save.
+            if (all.isEmpty()) {
+                rejected.add(new Rejected(file, 1, files.containsKey(file) ? "the file is empty" : "the file is missing", ""));
+                return rows;
+            }
             int columns = HEADERS.get(file).size();
             // Without the expected header the columns cannot be trusted, and a data row would be skipped as header.
-            if (!all.isEmpty() && !all.get(0).fields().equals(HEADERS.get(file))) {
+            if (!all.get(0).fields().equals(HEADERS.get(file))) {
                 reject(file, all.get(0), "unexpected header; the whole file was not loaded");
                 return rows;
             }
@@ -206,11 +213,11 @@ final class DataFiles {
             for (Csv.Row row : rows(SEMESTERS)) {
                 List<String> f = row.fields();
                 try {
-                    if (semesters.containsKey(f.get(0))) {
+                    if (semesters.containsKey(Keys.fold(f.get(0)))) {
                         throw new IllegalArgumentException("duplicate semester " + f.get(0));
                     }
                     Semester semester = new Semester(f.get(0), optionalDate(f.get(1)), optionalDate(f.get(2)));
-                    semesters.put(f.get(0), semester);
+                    semesters.put(Keys.fold(f.get(0)), semester);
                     store.getSemesters().add(semester);
                 } catch (RuntimeException e) {
                     reject(SEMESTERS, row, e.getMessage());
@@ -312,7 +319,7 @@ final class DataFiles {
                 List<String> f = row.fields();
                 try {
                     Course course = findCourse(f.get(1));
-                    Semester semester = semesters.get(f.get(2));
+                    Semester semester = semesters.get(Keys.fold(f.get(2)));
                     if (semester == null) {
                         throw new IllegalArgumentException("unknown semester " + f.get(2));
                     }
@@ -330,6 +337,8 @@ final class DataFiles {
                         slots.add(TimeSlot.parse(slot));
                     }
                     String instructor = f.get(3).isEmpty() ? null : f.get(3);
+                    // Tried on an unregistered section first: a rejected row must not leave a half-loaded section.
+                    new Section(f.get(0), course, semester, instructor, quota).setTimeSlots(slots);
                     Section section = manager.createSection(f.get(0), course, semester, instructor, quota);
                     section.setTimeSlots(slots);
                     section.setClassroom(room);
