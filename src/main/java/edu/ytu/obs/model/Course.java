@@ -7,6 +7,7 @@ import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
 // AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — non-negative credits check, read-only getPrerequisites, validated copying setPrerequisites, self/cycle rejection in addPrerequisite, volatile fields and copy-on-write prerequisites
+// AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: blank title and target year outside 1..4 rejected; code trimmed and compared ignoring case
 public class Course {
     private String courseCode;
     // volatile: changed by SectionManager under the write lock, read without a lock by enrollment rules and screens
@@ -17,8 +18,10 @@ public class Course {
     private volatile List<Course> prerequisites;
 
     public Course(String courseCode, String title, int credits, int targetYear) {
+        validateTitle(title);
         validateCredits(credits);
-        this.courseCode = courseCode;
+        validateTargetYear(targetYear);
+        this.courseCode = Keys.clean(courseCode);
         this.title = title;
         this.credits = credits;
         this.targetYear = targetYear;
@@ -30,7 +33,7 @@ public class Course {
     }
 
     public void setCourseCode(String courseCode) {
-        this.courseCode = courseCode;
+        this.courseCode = Keys.clean(courseCode);
     }
 
     public String getTitle() {
@@ -38,6 +41,7 @@ public class Course {
     }
 
     public void setTitle(String title) {
+        validateTitle(title);
         this.title = title;
     }
 
@@ -55,6 +59,7 @@ public class Course {
     }
 
     public void setTargetYear(int targetYear) {
+        validateTargetYear(targetYear);
         this.targetYear = targetYear;
     }
 
@@ -116,6 +121,19 @@ public class Course {
         return false;
     }
 
+    public static void validateTitle(String title) {
+        if (title == null || title.isBlank()) {
+            throw new IllegalArgumentException("course title must not be blank");
+        }
+    }
+
+    public static void validateTargetYear(int targetYear) {
+        if (targetYear < Student.MIN_YEAR || targetYear > Student.MAX_YEAR) {
+            throw new IllegalArgumentException("target year must be between " + Student.MIN_YEAR + " and "
+                    + Student.MAX_YEAR + ": " + targetYear);
+        }
+    }
+
     private static void validateCredits(int credits) {
         if (credits < 0) {
             throw new IllegalArgumentException("credits must not be negative: " + credits);
@@ -126,12 +144,12 @@ public class Course {
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof Course course)) return false;
-        return Objects.equals(courseCode, course.courseCode);
+        return Keys.same(courseCode, course.courseCode);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(courseCode);
+        return Objects.hashCode(Keys.fold(courseCode));
     }
 
     @Override

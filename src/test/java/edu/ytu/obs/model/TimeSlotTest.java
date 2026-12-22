@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 18.12.2026 — Wrote the TimeSlot tests for the cases selected by Berrak Başak: overlap (1 hour, partial, identical, contained), back-to-back, different day, symmetry, start-before-end validation, and equals/hashCode
+// AI: Claude Code (Sonnet 5.5, 5.6) — reviewed by Berrak Başak, 22.12.2026 — null argument test added; the two setter tests removed with the setters
 class TimeSlotTest {
 
     private static TimeSlot slot(DayOfWeek day, String start, String end) {
@@ -33,13 +34,6 @@ class TimeSlotTest {
         TimeSlot fullDay = slot(DayOfWeek.FRI, "08:00", "18:00");
         assertEquals(LocalTime.of(8, 0), fullDay.getStartHour());
         assertEquals(LocalTime.of(18, 0), fullDay.getEndHour());
-    }
-
-    @Test
-    void setEndHour_after1800_isRejectedAndKeepsOldValue() {
-        TimeSlot slot = slot(DayOfWeek.MON, "16:00", "17:00");
-        assertThrows(IllegalArgumentException.class, () -> slot.setEndHour(LocalTime.of(19, 0)));
-        assertEquals(LocalTime.of(17, 0), slot.getEndHour());
     }
 
     @Test
@@ -111,15 +105,6 @@ class TimeSlotTest {
     }
 
     @Test
-    void setters_invalidRange_throwIllegalArgumentException() {
-        TimeSlot a = slot(DayOfWeek.MON, "09:00", "10:00");
-        assertThrows(IllegalArgumentException.class,
-                () -> a.setStartHour(LocalTime.parse("10:30")));
-        assertThrows(IllegalArgumentException.class,
-                () -> a.setEndHour(LocalTime.parse("08:00")));
-    }
-
-    @Test
     void equals_sameValues_areEqual() {
         TimeSlot a = slot(DayOfWeek.MON, "09:00", "10:00");
         TimeSlot b = slot(DayOfWeek.MON, "09:00", "10:00");
@@ -157,5 +142,16 @@ class TimeSlotTest {
         assertThrows(IllegalArgumentException.class, () -> TimeSlot.parse("WED 1pm-2pm"));
         assertThrows(IllegalArgumentException.class, () -> TimeSlot.parse("WED 07:00-09:00"));
         assertThrows(IllegalArgumentException.class, () -> TimeSlot.parse(null));
+    }
+
+    // A null day was accepted and would be saved as "null 09:00-10:00";
+    // null times threw NullPointerException instead of IllegalArgumentException.
+    @Test
+    void timeSlotConstructor_nullArguments_throwIllegalArgument() {
+        LocalTime nine = LocalTime.of(9, 0);
+        LocalTime ten = LocalTime.of(10, 0);
+        assertThrows(IllegalArgumentException.class, () -> new TimeSlot(null, nine, ten));
+        assertThrows(IllegalArgumentException.class, () -> new TimeSlot(DayOfWeek.MON, null, ten));
+        assertThrows(IllegalArgumentException.class, () -> new TimeSlot(DayOfWeek.MON, nine, null));
     }
 }

@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 // AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 21.12.2026 — first-run data: one staff account, four students, one semester, ten courses, three classrooms, eleven fixed sections and completed-course history for demos
+// AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: the admin account can be added on its own
 final class InitialData {
     // Every initial account starts with this password; it is listed in the report.
     static final String INITIAL_PASSWORD = "1234";
@@ -25,7 +26,7 @@ final class InitialData {
 
     // Registration is open for 30 days around the first run; the dates are then saved and stay fixed.
     static void fill(DataStore store, LocalDate today) {
-        store.getStaffMembers().add(new Staff("admin", "Admin", "User", hash(), "Student Affairs"));
+        addAdmin(store);
         Student ayse = new Student("26011001", "Ayse", "Demir", hash(), 1);
         Student mehmet = new Student("25011002", "Mehmet", "Kaya", hash(), 2);
         Student zeynep = new Student("24011003", "Zeynep", "Celik", hash(), 3);
@@ -94,6 +95,10 @@ final class InitialData {
         zeynep.getTranscript().addCourseGrade(logic, LetterGrade.FF);
         zeynep.getTranscript().addCourseGrade(diffEq, LetterGrade.CC);
         // Ayse and Can have no history: both BLM2022 and BLM2041 are rejected for them.
+    }
+
+    static void addAdmin(DataStore store) {
+        store.getStaffMembers().add(new Staff("admin", "Admin", "User", hash(), "Student Affairs"));
     }
 
     private static Course course(DataStore store, String code, String title, int credits, int targetYear) {

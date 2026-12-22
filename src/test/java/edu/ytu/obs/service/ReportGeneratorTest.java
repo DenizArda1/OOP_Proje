@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — ReportGenerator tests selected by Berrak Başak
+// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 22.12.2026 — semesters are registered in the store before sections are created (createSection now requires it)
 class ReportGeneratorTest {
 
     private static final int WEEK_MINUTES = 50 * 60;
@@ -49,6 +50,8 @@ class ReportGeneratorTest {
         oop = manager.createCourse("BLM2012", "Object Oriented Programming", 4, 2);
         fall = new Semester("2026-2027 Fall", LocalDate.now().minusDays(5), LocalDate.now().plusDays(15));
         spring = new Semester("2026-2027 Spring", LocalDate.now().plusDays(60), LocalDate.now().plusDays(80));
+        store.getSemesters().add(fall);
+        store.getSemesters().add(spring);
         d101 = manager.createClassroom("D101", 60, "EEF");
     }
 

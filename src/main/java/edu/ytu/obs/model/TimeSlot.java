@@ -5,16 +5,19 @@ import java.util.Objects;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
 // AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — LocalTime start/end (Berrak's decision), start-before-end validation, overlapsWith (back-to-back slots do not overlap), toString and parse
+// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: null day and null times are rejected with IllegalArgumentException
+// AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: setters removed; a time slot cannot change after it is added to a section
 public class TimeSlot {
     // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — Corrected after review: lessons must lie within 08:00-18:00, the range the timetable screen shows
     public static final LocalTime EARLIEST_START = LocalTime.of(8, 0);
     public static final LocalTime LATEST_END = LocalTime.of(18, 0);
 
-    private DayOfWeek day;
-    private LocalTime startHour;
-    private LocalTime endHour;
+    private final DayOfWeek day;
+    private final LocalTime startHour;
+    private final LocalTime endHour;
 
     public TimeSlot(DayOfWeek day, LocalTime startHour, LocalTime endHour) {
+        requireDay(day);
         validate(startHour, endHour);
         this.day = day;
         this.startHour = startHour;
@@ -22,6 +25,9 @@ public class TimeSlot {
     }
 
     private static void validate(LocalTime start, LocalTime end) {
+        if (start == null || end == null) {
+            throw new IllegalArgumentException("startHour and endHour must not be null");
+        }
         if (!start.isBefore(end)) {
             throw new IllegalArgumentException(
                     "startHour must be before endHour: " + start + " - " + end);
@@ -32,30 +38,22 @@ public class TimeSlot {
         }
     }
 
-    public DayOfWeek getDay() {
-        return day;
+    private static void requireDay(DayOfWeek day) {
+        if (day == null) {
+            throw new IllegalArgumentException("day must not be null");
+        }
     }
 
-    public void setDay(DayOfWeek day) {
-        this.day = day;
+    public DayOfWeek getDay() {
+        return day;
     }
 
     public LocalTime getStartHour() {
         return startHour;
     }
 
-    public void setStartHour(LocalTime startHour) {
-        validate(startHour, this.endHour);
-        this.startHour = startHour;
-    }
-
     public LocalTime getEndHour() {
         return endHour;
-    }
-
-    public void setEndHour(LocalTime endHour) {
-        validate(this.startHour, endHour);
-        this.endHour = endHour;
     }
 
     public boolean overlapsWith(TimeSlot other) {

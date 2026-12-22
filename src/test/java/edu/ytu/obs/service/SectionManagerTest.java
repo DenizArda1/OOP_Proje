@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — SectionManager tests selected by Berrak Başak
+// AI: Claude Code (Sonnet 5.5, 5.6) — reviewed by Berrak Başak, 22.12.2026 — semesters registered in setup; tests for invalid values, registered semester, deleted section count, affected students and key matching
 class SectionManagerTest {
 
     private DataStore store;
@@ -43,6 +44,7 @@ class SectionManagerTest {
         manager = new SectionManager(store, new TimetableConflictChecker());
         oop = manager.createCourse("BLM2012", "Object Oriented Programming", 4, 2);
         fall = new Semester("2026-2027 Fall", LocalDate.now().minusDays(5), LocalDate.now().plusDays(15));
+        store.getSemesters().add(fall);
         d101 = manager.createClassroom("D101", 60, "EEF");
     }
 
@@ -233,7 +235,7 @@ class SectionManagerTest {
     // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — tests for updateCourse, addPrerequisite and setRegistrationPeriod (to the end of the class)
     @Test
     void updateCourse_changesTheRegisteredCourse_andNegativeCreditsKeepTheOldValues() {
-        manager.updateCourse(new Course("BLM2012", "x", 0, 0), "OOP", 5, 3);
+        manager.updateCourse(new Course("BLM2012", "x", 0, 1), "OOP", 5, 3);
 
         assertEquals("OOP", oop.getTitle());
         assertEquals(5, oop.getCredits());
@@ -277,5 +279,117 @@ class SectionManagerTest {
         Semester unknown = new Semester("2027-2028 Spring", today, today);
         assertThrows(IllegalArgumentException.class,
                 () -> manager.setRegistrationPeriod(unknown, today, today.plusDays(1)));
+    }
+
+    private Section withSlot(String id, int quota, DayOfWeek day) {
+        Section request = new Section(id, oop, fall, "I", quota);
+        request.addTimeSlot(new TimeSlot(day, LocalTime.of(9, 0), LocalTime.of(10, 0)));
+        return request;
+    }
+
+    private Student enrolled(Section... sections) {
+        Student student = new Student("1", "A", "B", "x", 2);
+        store.getStudents().add(student);
+        for (Section section : sections) {
+            Enrollment enrollment = new Enrollment("E" + section.getSectionId(), student, section,
+                    LocalDateTime.now(), EnrollmentStatus.ACTIVE);
+            student.getCurrentEnrollments().add(enrollment);
+            store.getEnrollments().add(enrollment);
+        }
+        return student;
+    }
+
+    // The constructor accepted a negative capacity, unlike SectionManager.createClassroom.
+    @Test
+    void classroomConstructor_negativeCapacity_throws() {
+        assertThrows(IllegalArgumentException.class, () -> new Classroom("D101", -5, "EEF"));
+    }
+
+    // createSection accepted a Semester that is not in the store,
+    // so the admin screen could never manage that section's registration period.
+    @Test
+    void createSection_unregisteredSemester_throws() {
+        Semester ghost = new Semester("Ghost", null, null);
+        assertThrows(IllegalArgumentException.class,
+                () -> manager.createSection("S1", oop, ghost, "I", 10));
+        assertTrue(store.getSections().isEmpty());
+    }
+
+    // The registered semester object must be the one the section holds.
+    @Test
+    void createSection_equalSemesterCopy_usesRegisteredObject() {
+        Semester copy = new Semester(fall.getName(), null, null);
+        Section section = manager.createSection("S1", oop, copy, "I", 10);
+        assertTrue(section.getSemester() == fall);
+    }
+
+    // deleteSection dropped the enrollments but left the deleted
+    // section object's enrolledCount at its old value, so a screen holding the object showed a stale count.
+    @Test
+    void deleteSection_resetsEnrolledCountOfDeletedSection() {
+        Section section = manager.createSection("S1", oop, fall, "I", 10);
+        Student student = new Student("1", "A", "B", "x", 2);
+        section.setEnrolledCount(1);
+        Enrollment enrollment = new Enrollment("E1", student, section, LocalDateTime.now(), EnrollmentStatus.ACTIVE);
+        store.getEnrollments().add(enrollment);
+
+        manager.deleteSection("S1");
+
+        assertEquals(EnrollmentStatus.DROPPED, enrollment.getStatus());
+        assertEquals(0, section.getEnrolledCount());
+    }
+
+    // Moving a section onto another lesson of an enrolled student told nobody.
+    // The change is still accepted; staff are only told.
+    @Test
+    void updateSection_creatingStudentConflict_returnsTheStudent() {
+        Section first = manager.createSection("S1", oop, fall, "I", 10);
+        Section second = manager.createSection("S2", oop, fall, "I", 10);
+        manager.updateSection(withSlot("S1", 10, DayOfWeek.MON));
+        manager.updateSection(withSlot("S2", 10, DayOfWeek.TUE));
+        Student student = enrolled(first, second);
+
+        assertEquals(List.of(student), manager.updateSection(withSlot("S2", 10, DayOfWeek.MON)));
+        assertEquals(DayOfWeek.MON, second.getTimeSlots().get(0).getDay());
+    }
+
+    // Raising a course's credits pushed students past the limit without any notice.
+    @Test
+    void updateCourse_pushingStudentOverLimit_returnsTheStudent() {
+        Section section = manager.createSection("S1", oop, fall, "I", 10);
+        Student student = enrolled(section);
+
+        assertTrue(manager.updateCourse(oop, "OOP", 28, 2).isEmpty());
+        assertEquals(List.of(student), manager.updateCourse(oop, "OOP", 29, 2));
+    }
+
+    // A rejected course update must not leave the new title behind.
+    @Test
+    void updateCourse_badTargetYear_changesNothing() {
+        assertThrows(IllegalArgumentException.class, () -> manager.updateCourse(oop, "Changed", 4, 9));
+        assertEquals("Object Oriented Programming", oop.getTitle());
+    }
+
+    // Keys differing only in case or outer spaces were accepted as new records.
+    @Test
+    void create_keyDifferingOnlyInCaseOrSpaces_isRejected() {
+        manager.createSection("S1", oop, fall, "I", 10);
+
+        assertThrows(IllegalArgumentException.class, () -> manager.createCourse(" blm2012", "T", 3, 2));
+        assertThrows(IllegalArgumentException.class, () -> manager.createSection("s1 ", oop, fall, "I", 10));
+        assertThrows(IllegalArgumentException.class, () -> manager.createClassroom("d101", 10, "eef "));
+    }
+
+    // updateSection stored the given semester object, so an unregistered one
+    // was accepted and a registered section could end up with a copy the admin screen does not change.
+    @Test
+    void updateSection_semesterIsAlwaysTheRegisteredObject() {
+        Section section = manager.createSection("S1", oop, fall, "I", 10);
+
+        assertThrows(IllegalArgumentException.class, () -> manager.updateSection(
+                new Section("S1", oop, new Semester("Ghost", null, null), "I", 10)));
+        manager.updateSection(new Section("S1", oop, new Semester(fall.getName(), null, null), "I", 10));
+
+        assertTrue(section.getSemester() == fall);
     }
 }

@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 // AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — time slot, quota and null checks; locking tests (getOccupancy, copy-on-write time slots, waiting for the section lock)
+// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 22.12.2026 — null or blank section id test
 class SectionTest {
 
     private Course course;
@@ -156,5 +157,14 @@ class SectionTest {
                 () -> new Section("S1", null, semester, "Dr. Yildiz", 30));
         assertThrows(IllegalArgumentException.class,
                 () -> new Section("S1", course, null, "Dr. Yildiz", 30));
+    }
+
+    // The constructor accepted a null section id.
+    @Test
+    void sectionConstructor_nullOrBlankId_throws() {
+        Course course = new Course("BLM2012", "OOP", 4, 2);
+        Semester semester = new Semester("Fall", LocalDate.now(), LocalDate.now());
+        assertThrows(IllegalArgumentException.class, () -> new Section(null, course, semester, "I", 10));
+        assertThrows(IllegalArgumentException.class, () -> new Section("  ", course, semester, "I", 10));
     }
 }

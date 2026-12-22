@@ -5,11 +5,14 @@ import edu.ytu.obs.model.Classroom;
 import edu.ytu.obs.model.Course;
 import edu.ytu.obs.model.Enrollment;
 import edu.ytu.obs.model.EnrollmentStatus;
+import edu.ytu.obs.model.Keys;
 import edu.ytu.obs.model.Section;
 import edu.ytu.obs.model.Semester;
+import edu.ytu.obs.model.Student;
 import edu.ytu.obs.model.TimeSlot;
 import edu.ytu.obs.persistence.DataStore;
 import edu.ytu.obs.persistence.FilePersistenceManager;
+import edu.ytu.obs.rule.CreditLimitRule;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -19,6 +22,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML service stub generated
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — section create/update/delete, classroom assignment and capacity change with locking; course update, prerequisites and registration period
+// AI: Claude Code (Sonnet 5.5, 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: registered semester required; deleted section count reset; updates return affected students
 public class SectionManager {
     private final DataStore dataStore;
     private final TimetableConflictChecker conflictChecker;
@@ -44,7 +48,7 @@ public class SectionManager {
                 if (findSection(id) != null) {
                     throw new IllegalArgumentException("a section with id " + id + " already exists");
                 }
-                Section section = new Section(id, requireCourse(course), semester, instructorName, quota);
+                Section section = new Section(id, requireCourse(course), requireSemester(semester), instructorName, quota);
                 dataStore.getSections().add(section);
                 return section;
             } finally {
@@ -109,7 +113,8 @@ public class SectionManager {
     }
 
     // Copies quota, instructor, time slots; course/semester only with no enrollments. Rejects classroom conflicts.
-    public void updateSection(Section section) {
+    // A student conflict does not reject the change; the students who now have one are returned so staff can be told.
+    public List<Student> updateSection(Section section) {
         requireNotNull(section, "section");
         Lock readLock = readLock();
         readLock.lock();
@@ -124,14 +129,17 @@ public class SectionManager {
                             "updateSection needs a new Section object, not the registered one");
                 }
                 Course course = requireCourse(section.getCourse());
+                Semester semester = requireSemester(section.getSemester());
                 rejectClassroomConflicts(proposal(target.getSectionId(), course,
-                        section.getSemester(), section.getTimeSlots(), target.getClassroom()));
+                        semester, section.getTimeSlots(), target.getClassroom()));
+                boolean timesChange = !target.getTimeSlots().equals(section.getTimeSlots())
+                        || !target.getSemester().equals(semester);
                 ReentrantLock sectionLock = target.getLock();
                 sectionLock.lock();
                 try {
                     // All checks first, so a rejected update changes nothing.
                     boolean courseOrSemesterChanges = target.getCourse() != course
-                            || !target.getSemester().equals(section.getSemester());
+                            || !target.getSemester().equals(semester);
                     if (courseOrSemesterChanges && target.getEnrolledCount() > 0) {
                         throw new IllegalStateException("course and semester cannot change while section "
                                 + target.getSectionId() + " has enrolled students");
@@ -149,19 +157,36 @@ public class SectionManager {
                     }
 
                     target.setCourse(course);
-                    target.setSemester(section.getSemester());
+                    target.setSemester(semester);
                     target.setInstructorName(section.getInstructorName());
                     target.setQuota(newQuota);
                     target.setTimeSlots(section.getTimeSlots());
                 } finally {
                     sectionLock.unlock();
                 }
+                return timesChange ? studentsWithConflict(target) : List.of();
             } finally {
                 managerLock.unlock();
             }
         } finally {
             readLock.unlock();
         }
+    }
+
+    private List<Student> studentsWithConflict(Section changed) {
+        List<Student> affected = new ArrayList<>();
+        for (Enrollment enrollment : dataStore.getEnrollments()) {
+            Student student = enrollment.getStudent();
+            if (enrollment.getStatus() != EnrollmentStatus.ACTIVE || enrollment.getSection() != changed
+                    || affected.contains(student)) {
+                continue;
+            }
+            // The checker also lists the changed section itself.
+            if (conflictChecker.findStudentConflicts(student, changed).stream().anyMatch(other -> other != changed)) {
+                affected.add(student);
+            }
+        }
+        return affected;
     }
 
     // Drops the active enrollments and returns them. No student lock: it would reverse the enrollment lock order.
@@ -184,6 +209,8 @@ public class SectionManager {
                         }
                     }
                     dataStore.getSections().remove(target);
+                    // The deleted object may still be held by a screen; do not leave it showing the old count.
+                    target.setEnrolledCount(0);
                     return dropped;
                 } finally {
                     sectionLock.unlock();
@@ -253,8 +280,12 @@ public class SectionManager {
     }
 
     // Under the write lock: enrollment rules read title, credits and year. Do not call while holding the read or manager lock.
-    public void updateCourse(Course requested, String title, int credits, int targetYear) {
+    // A higher credit value is accepted; the students it pushes past the credit limit are returned.
+    public List<Student> updateCourse(Course requested, String title, int credits, int targetYear) {
         requireNotNull(requested, "course");
+        // Checked before anything is written, so a rejected update changes nothing.
+        Course.validateTitle(title);
+        Course.validateTargetYear(targetYear);
         if (credits < 0) {
             throw new IllegalArgumentException("credits must not be negative: " + credits);
         }
@@ -262,12 +293,27 @@ public class SectionManager {
         writeLock.lock();
         try {
             Course course = requireCourse(requested);
+            boolean creditsGrow = credits > course.getCredits();
             course.setTitle(title);
             course.setCredits(credits);
             course.setTargetYear(targetYear);
+            return creditsGrow ? studentsOverCreditLimit(course) : List.of();
         } finally {
             writeLock.unlock();
         }
+    }
+
+    private List<Student> studentsOverCreditLimit(Course course) {
+        List<Student> over = new ArrayList<>();
+        for (Enrollment enrollment : dataStore.getEnrollments()) {
+            Student student = enrollment.getStudent();
+            if (enrollment.getStatus() == EnrollmentStatus.ACTIVE && enrollment.getSection().getCourse() == course
+                    && !over.contains(student)
+                    && student.getCurrentTotalCredits() > CreditLimitRule.DEFAULT_MAX_CREDITS) {
+                over.add(student);
+            }
+        }
+        return over;
     }
 
     // Under the write lock; a cycle (A needs B, B needs A) is rejected by Course.
@@ -366,6 +412,17 @@ public class SectionManager {
                 + " is not registered; create it with createCourse first");
     }
 
+    // Always the registered object, so a section never holds a semester the admin screen cannot manage.
+    private Semester requireSemester(Semester requested) {
+        requireNotNull(requested, "semester");
+        for (Semester semester : dataStore.getSemesters()) {
+            if (semester.equals(requested)) {
+                return semester;
+            }
+        }
+        throw new IllegalArgumentException("semester " + requested.getName() + " is not registered");
+    }
+
     private Section requireSection(String sectionId) {
         Section section = findSection(sectionId);
         if (section == null) {
@@ -376,7 +433,7 @@ public class SectionManager {
 
     private Section findSection(String sectionId) {
         for (Section section : dataStore.getSections()) {
-            if (section.getSectionId() != null && section.getSectionId().equals(sectionId)) {
+            if (sectionId != null && Keys.same(section.getSectionId(), sectionId)) {
                 return section;
             }
         }

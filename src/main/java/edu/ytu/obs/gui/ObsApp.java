@@ -28,6 +28,7 @@ import javafx.stage.Stage;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — Initial JavaFX Application entry stub
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — main window: load at start, auto-save, save on close, login and logout; UI texts translated to English
+// AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: with rejected rows there is no auto-save or save on close, and the user is told
 public class ObsApp extends Application {
     private final DataStore store = new DataStore();
     private final FilePersistenceManager files = FilePersistenceManager.getInstance();
@@ -50,13 +51,26 @@ public class ObsApp extends Application {
         sectionManager = new SectionManager(store, new TimetableConflictChecker());
         enrollmentManager = new EnrollmentManager(store, new PrerequisiteChecker(), new TimetableConflictChecker());
         reportGenerator = new ReportGenerator(store);
-        files.startAutoSave(store, e -> Platform.runLater(() -> error("Auto-save failed: " + e.getMessage())));
+        // With rejected rows a save would erase them, so nothing is written in this run.
+        boolean savingOff = result.rejectedRows() > 0;
+        if (!savingOff) {
+            files.startAutoSave(store, e -> Platform.runLater(() -> error("Auto-save failed: " + e.getMessage())));
+        }
 
         scene = new Scene(new Region(), 1100, 700);
         showLogin();
         stage.setTitle("YTU OBS System");
         stage.setScene(scene);
         stage.setOnCloseRequest(event -> {
+            if (savingOff) {
+                Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
+                        "Saving is off; changes made now will be lost. Close?", ButtonType.YES, ButtonType.NO);
+                alert.setHeaderText(null);
+                if (alert.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) {
+                    event.consume();
+                }
+                return;
+            }
             files.stopAutoSave();
             try {
                 files.saveAll(store);
@@ -74,8 +88,10 @@ public class ObsApp extends Application {
         });
         stage.show();
 
-        if (result.rejectedRows() > 0) {
-            warning(result.rejectedRows() + " row(s) could not be read and were skipped. Details: data/rejected.csv");
+        if (savingOff) {
+            warning(result.rejectedRows() + " row(s) could not be read. Saving is OFF so the files stay as they are;"
+                    + " changes made now will be lost. Fix the files and restart. Details: "
+                    + FilePersistenceManager.DEFAULT_DIR.resolve("rejected.csv"));
         }
     }
 

@@ -14,6 +14,8 @@ import edu.ytu.obs.model.TimeSlot;
 import edu.ytu.obs.service.PasswordHasher;
 import edu.ytu.obs.service.SectionManager;
 import edu.ytu.obs.service.TimetableConflictChecker;
+import java.nio.charset.Charset;
+import java.util.ArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,9 +36,11 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — saveAll/loadAll tests selected by Berrak Başak; 21.12.2026: first-run test also checks seeded courses, classrooms, sections, prerequisites and completed courses
+// AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — saving after rejected rows is refused; tests for damaged or hand-edited files
 class SaveLoadTest {
 
     private static final LocalDateTime ENROLLED_AT = LocalDateTime.of(2026, 12, 1, 10, 30);
@@ -231,8 +235,8 @@ class SaveLoadTest {
         assertTrue(rejectedLines.get(1).contains("unknown course NO1000"));
         assertTrue(rejectedLines.get(2).contains("unknown section B"));
 
-        // the next save keeps rejected.csv
-        files.saveAll(loaded, dir);
+        // saving is off after rejected rows, so the files and rejected.csv stay
+        assertThrows(IllegalStateException.class, () -> files.saveAll(loaded, dir));
         assertTrue(Files.exists(dir.resolve(FilePersistenceManager.REJECTED)));
     }
 
@@ -327,5 +331,132 @@ class SaveLoadTest {
         assertEquals(0, files.loadAll(loaded, dir).rejectedRows());
         assertEquals(1, loaded.getSections().size());
         assertEquals("D101", loaded.getSections().get(0).getClassroom().getRoomId());
+    }
+
+    private List<String> lines(String file) throws Exception {
+        return new ArrayList<>(Files.readAllLines(dir.resolve(file), StandardCharsets.UTF_8));
+    }
+
+    // A first run writes the demo data, which the tests below then damage.
+    private void createInitialData() {
+        files.loadAll(new DataStore(), dir);
+    }
+
+    // After a rejected row, the next save rewrote the files without it, losing it for good.
+    @Test
+    void save_afterRejectedRows_isRefusedAndFilesStayAsTheyAre() throws Exception {
+        createInitialData();
+        append("courses.csv", "BROKEN");
+        String before = Files.readString(dir.resolve("courses.csv"));
+        DataStore store = new DataStore();
+
+        assertEquals(1, files.loadAll(store, dir).rejectedRows());
+
+        assertThrows(IllegalStateException.class, () -> files.saveAll(store, dir));
+        assertEquals(before, Files.readString(dir.resolve("courses.csv")));
+    }
+
+    // Once the file is repaired and loads cleanly, saving must work again.
+    @Test
+    void save_afterRepairedFileLoadsCleanly_worksAgain() throws Exception {
+        createInitialData();
+        String good = Files.readString(dir.resolve("courses.csv"));
+        append("courses.csv", "BROKEN");
+        files.loadAll(new DataStore(), dir);
+        Files.writeString(dir.resolve("courses.csv"), good);
+
+        DataStore store = new DataStore();
+        files.loadAll(store, dir);
+        files.saveAll(store, dir);
+    }
+
+    // An ANSI file stopped the start with a message that did not say which file or why.
+    @Test
+    void load_nonUtf8File_namesTheFileAndTheFix() throws Exception {
+        createInitialData();
+        Files.write(dir.resolve("students.csv"), "studentId,name\r\n1,Ayşe\r\n".getBytes(Charset.forName("windows-1254")));
+
+        RuntimeException e = assertThrows(RuntimeException.class, () -> files.loadAll(new DataStore(), dir));
+
+        assertTrue(e.getMessage().contains("students.csv"), e.getMessage());
+        assertTrue(e.getMessage().contains("UTF-8"), e.getMessage());
+    }
+
+    // A deleted header made the first data row disappear without any report.
+    @Test
+    void load_missingHeader_rejectsTheWholeFile() throws Exception {
+        createInitialData();
+        List<String> rows = lines("courses.csv");
+        rows.remove(0);
+        Files.write(dir.resolve("courses.csv"), rows);
+
+        DataStore store = new DataStore();
+        LoadResult result = files.loadAll(store, dir);
+
+        assertTrue(store.getCourses().isEmpty());
+        assertTrue(result.rejectedRows() > 0);
+        assertTrue(Files.readString(dir.resolve("rejected.csv")).contains("unexpected header"));
+    }
+
+    // Without staff.csv nobody could sign in as staff.
+    @Test
+    void load_missingStaffFile_addsTheDefaultAdmin() throws Exception {
+        createInitialData();
+        Files.delete(dir.resolve("staff.csv"));
+
+        DataStore store = new DataStore();
+        files.loadAll(store, dir);
+
+        assertEquals("admin", store.getStaffMembers().get(0).getId());
+    }
+
+    // A hand-edited file could load the same student twice into a section.
+    @Test
+    void load_duplicateActiveEnrollment_isRejected() throws Exception {
+        createInitialData();
+        append("enrollments.csv", "E1,26011001,BLM2012-01,2026-12-01T10:00,ACTIVE");
+        append("enrollments.csv", "E2,26011001,BLM2012-01,2026-12-01T10:00,ACTIVE");
+
+        DataStore store = new DataStore();
+        assertEquals(1, files.loadAll(store, dir).rejectedRows());
+        assertEquals(1, store.getEnrollments().size());
+    }
+
+    // More ACTIVE enrollments than the quota were loaded (BLM2521-01 has quota 2).
+    @Test
+    void load_enrollmentsBeyondQuota_areRejected() throws Exception {
+        createInitialData();
+        append("enrollments.csv", "E1,26011001,BLM2521-01,2026-12-01T10:00,ACTIVE");
+        append("enrollments.csv", "E2,25011002,BLM2521-01,2026-12-01T10:00,ACTIVE");
+        append("enrollments.csv", "E3,24011003,BLM2521-01,2026-12-01T10:00,ACTIVE");
+        append("enrollments.csv", "E4,23011004,BLM2521-01,2026-12-01T10:00,DROPPED");
+
+        DataStore store = new DataStore();
+        assertEquals(1, files.loadAll(store, dir).rejectedRows());
+        assertEquals(2, store.getEnrollments().stream()
+                .filter(e -> e.getStatus() == EnrollmentStatus.ACTIVE).count());
+        assertTrue(store.getEnrollments().stream().map(Enrollment::getEnrollmentId).anyMatch("E4"::equals));
+    }
+
+    // A quota larger than the classroom was accepted.
+    @Test
+    void load_quotaAboveClassroomCapacity_isRejected() throws Exception {
+        createInitialData();
+        append("sections.csv", "BIG-01,BLM2012,2026-2027 Fall,X,999,111,EEF-D,FRI 09:00-10:00");
+
+        DataStore store = new DataStore();
+        assertEquals(1, files.loadAll(store, dir).rejectedRows());
+        assertTrue(store.getSections().stream().noneMatch(s -> s.getSectionId().equals("BIG-01")));
+    }
+
+    // A trailing space or a different letter case in a key made the row be rejected.
+    @Test
+    void load_keysWithSpacesOrOtherCase_stillMatch() throws Exception {
+        createInitialData();
+        append("sections.csv", "NEW-01 ,blm2012 ,2026-2027 Fall,X,10,111 ,eef-d,FRI 09:00-10:00");
+        append("enrollments.csv", "E1,26011001,new-01,2026-12-01T10:00,ACTIVE");
+
+        DataStore store = new DataStore();
+        assertEquals(0, files.loadAll(store, dir).rejectedRows());
     }
 }

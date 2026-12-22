@@ -5,6 +5,7 @@ import edu.ytu.obs.model.Course;
 import edu.ytu.obs.model.Enrollment;
 import edu.ytu.obs.model.Section;
 import edu.ytu.obs.model.Semester;
+import edu.ytu.obs.model.Student;
 import edu.ytu.obs.model.TimeSlot;
 import edu.ytu.obs.persistence.DataStore;
 import edu.ytu.obs.service.ReportGenerator;
@@ -40,6 +41,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — admin screen: courses, sections, classrooms, registration period and asynchronous report; UI texts translated to English
+// AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: staff are told which students a time or credit change affects
 // Every change goes through SectionManager; the screen never calls setters on registered objects.
 public class AdminView extends TabPane {
     private final DataStore store;
@@ -101,7 +103,8 @@ public class AdminView extends TabPane {
         Button update = button("Update selected", () -> {
             Course target = selected(table, "course");
             sameKey(code, target.getCourseCode(), "Course code");
-            manager.updateCourse(target, title.getText().trim(), number(credits, "Credits"), number(year, "Target year"));
+            warnStudents("are now over the credit limit", manager.updateCourse(target, title.getText().trim(),
+                    number(credits, "Credits"), number(year, "Target year")));
         });
         Button addPrerequisite = button("Add prerequisite to selected",
                 () -> manager.addPrerequisite(selected(table, "course"), chosen(prerequisite, "prerequisite")));
@@ -159,8 +162,8 @@ public class AdminView extends TabPane {
         Button update = button("Update selected", () -> {
             Section target = selected(table, "section");
             sameKey(id, target.getSectionId(), "Section ID");
-            manager.updateSection(request(target.getSectionId(), course, semester, instructor, quota,
-                    parseSlots(slots.getText())));
+            warnStudents("now have a timetable conflict", manager.updateSection(
+                    request(target.getSectionId(), course, semester, instructor, quota, parseSlots(slots.getText()))));
         });
         Button delete = button("Delete selected", () -> {
             Section target = selected(table, "section");
@@ -424,6 +427,16 @@ public class AdminView extends TabPane {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION, question, ButtonType.YES, ButtonType.NO);
         alert.setHeaderText(null);
         return alert.showAndWait().orElse(ButtonType.NO) == ButtonType.YES;
+    }
+
+    // The change was made; this only tells staff whom it affects.
+    private static void warnStudents(String problem, List<Student> students) {
+        if (students.isEmpty()) {
+            return;
+        }
+        String names = students.stream().map(s -> s.getStudentId() + " " + s.getName() + " " + s.getSurname())
+                .collect(Collectors.joining("\n"));
+        info("The change was saved. " + students.size() + " student(s) " + problem + ":\n" + names);
     }
 
     private static void info(String message) {

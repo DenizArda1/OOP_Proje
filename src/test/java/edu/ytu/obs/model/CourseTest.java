@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 19.12.2026 — Wrote Course tests for the cases selected by Berrak Başak: read-only prerequisites, null/copy in setPrerequisites, credits (negative/zero/positive), self/direct/indirect cycles, acyclic diamond
+// AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — blank title and target year range tests
 class CourseTest {
 
     private static Course course(String code) {
@@ -88,5 +89,13 @@ class CourseTest {
         b.addPrerequisite(c);
         assertTrue(a.getPrerequisites().containsAll(List.of(b, c)));
         assertEquals(List.of(c), b.getPrerequisites());
+    }
+
+    // A blank title and a target year outside 1..4 were accepted.
+    @Test
+    void course_blankTitleOrBadTargetYear_throws() {
+        assertThrows(IllegalArgumentException.class, () -> new Course("A1", " ", 3, 2));
+        assertThrows(IllegalArgumentException.class, () -> new Course("A1", "T", 3, 0));
+        assertThrows(IllegalArgumentException.class, () -> new Course("A1", "T", 3, 5));
     }
 }

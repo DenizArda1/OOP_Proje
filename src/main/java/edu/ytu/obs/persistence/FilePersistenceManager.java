@@ -2,17 +2,23 @@ package edu.ytu.obs.persistence;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URISyntaxException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.security.CodeSource;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -25,11 +31,13 @@ import java.util.stream.Stream;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML persistence stub generated
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — singleton with one fair read/write lock; CSV saveAll/loadAll through a temporary folder, recovery, initial data and auto-save
+// AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: no saving after rejected rows; non-UTF-8 files named in the error; data folder next to the jar (project folder for a jar in target); default admin when no staff was loaded
 public class FilePersistenceManager {
     // Created eagerly when the class is loaded, which the JVM does exactly once and thread-safely.
     private static final FilePersistenceManager INSTANCE = new FilePersistenceManager();
 
-    public static final Path DEFAULT_DIR = Path.of("data");
+    // Next to the jar when run from one (the project folder for a jar in target), otherwise in the working directory.
+    public static final Path DEFAULT_DIR = dataDirFor(codeLocation());
     public static final Duration AUTO_SAVE_INTERVAL = Duration.ofMinutes(5);
     static final String COMPLETE = "COMPLETE";
     static final String REJECTED = "rejected.csv";
@@ -47,6 +55,9 @@ public class FilePersistenceManager {
 
     // Guarded by this object's monitor; only start/stop use it and they take no other lock.
     private ScheduledExecutorService autoSave;
+
+    // Folders whose last load left rows out; saving there would erase those rows. Guarded by saveLock.
+    private final Set<Path> blockedDirs = new HashSet<>();
 
     private FilePersistenceManager() {
     }
@@ -73,6 +84,10 @@ public class FilePersistenceManager {
     void save(DataStore store, Path dir, Runnable afterSnapshot) {
         saveLock.lock();
         try {
+            if (blockedDirs.contains(key(dir))) {
+                throw new IllegalStateException(
+                        "Saving is off: some rows could not be read and would be erased. Fix the files and restart.");
+            }
             Map<String, String> files;
             Lock writeLock = rwLock.writeLock();
             writeLock.lock();
@@ -117,6 +132,15 @@ public class FilePersistenceManager {
                     List<DataFiles.Rejected> rejected = DataFiles.load(store, readFiles(dir));
                     appendRejected(dir, rejected);
                     rejectedRows = rejected.size();
+                    if (store.getStaffMembers().isEmpty()) {
+                        // Without any staff account nobody could manage the data.
+                        InitialData.addAdmin(store);
+                    }
+                }
+                if (rejectedRows > 0) {
+                    blockedDirs.add(key(dir));
+                } else {
+                    blockedDirs.remove(key(dir));
                 }
             } finally {
                 writeLock.unlock();
@@ -216,7 +240,13 @@ public class FilePersistenceManager {
         for (String name : DataFiles.HEADERS.keySet()) {
             Path file = dir.resolve(name);
             if (Files.exists(file)) {
-                String text = Files.readString(file, StandardCharsets.UTF_8);
+                String text;
+                try {
+                    text = Files.readString(file, StandardCharsets.UTF_8);
+                } catch (CharacterCodingException e) {
+                    throw new UncheckedIOException(
+                            file + " is not UTF-8. Save it again with the UTF-8 encoding and restart.", e);
+                }
                 files.put(name, text.startsWith(BOM) ? text.substring(1) : text);
             }
         }
@@ -239,6 +269,34 @@ public class FilePersistenceManager {
         }
         Files.writeString(file, text.toString(), StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    }
+
+    private static Path key(Path dir) {
+        return dir.toAbsolutePath().normalize();
+    }
+
+    static Path dataDirFor(Path codeLocation) {
+        if (codeLocation != null && codeLocation.getFileName() != null
+                && codeLocation.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")) {
+            Path folder = codeLocation.getParent();
+            // mvn clean deletes target, so a jar run from there uses the project's data folder.
+            if (folder != null && folder.endsWith("target") && folder.getParent() != null
+                    && Files.exists(folder.resolveSibling("pom.xml"))) {
+                return folder.resolveSibling("data");
+            }
+            return codeLocation.resolveSibling("data");
+        }
+        return Path.of("data");
+    }
+
+    // Where this class was loaded from: the jar, or a classes folder. Null if it cannot be told.
+    private static Path codeLocation() {
+        try {
+            CodeSource source = FilePersistenceManager.class.getProtectionDomain().getCodeSource();
+            return source == null ? null : Path.of(source.getLocation().toURI());
+        } catch (URISyntaxException | RuntimeException e) {
+            return null;
+        }
     }
 
     private static Path sibling(Path dir, String suffix) {

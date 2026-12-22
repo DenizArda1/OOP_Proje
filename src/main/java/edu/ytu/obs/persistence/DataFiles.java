@@ -4,6 +4,7 @@ import edu.ytu.obs.model.Classroom;
 import edu.ytu.obs.model.Course;
 import edu.ytu.obs.model.Enrollment;
 import edu.ytu.obs.model.EnrollmentStatus;
+import edu.ytu.obs.model.Keys;
 import edu.ytu.obs.model.LetterGrade;
 import edu.ytu.obs.model.Section;
 import edu.ytu.obs.model.Semester;
@@ -29,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 
 // AI: Claude Code (Opus 5.5) — reviewed by Berrak Başak, 20.12.2026 — turns the DataStore into the eight CSV files and back, rejecting broken rows
+// AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: a wrong header rejects the file; duplicate, over-quota and over-capacity rows are rejected; keys match ignoring case and outer spaces
 final class DataFiles {
     static final String SEMESTERS = "semesters.csv";
     static final String CLASSROOMS = "classrooms.csv";
@@ -180,6 +182,11 @@ final class DataFiles {
             List<Csv.Row> all = Csv.parse(files.getOrDefault(file, ""));
             List<Csv.Row> rows = new ArrayList<>();
             int columns = HEADERS.get(file).size();
+            // Without the expected header the columns cannot be trusted, and a data row would be skipped as header.
+            if (!all.isEmpty() && !all.get(0).fields().equals(HEADERS.get(file))) {
+                reject(file, all.get(0), "unexpected header; the whole file was not loaded");
+                return rows;
+            }
             for (int i = 1; i < all.size(); i++) {
                 Csv.Row row = all.get(i);
                 if (row.fields().size() != columns) {
@@ -233,11 +240,12 @@ final class DataFiles {
                 try {
                     Integer.parseInt(f.get(2));
                     Integer.parseInt(f.get(3));
-                    if (byCode.containsKey(f.get(0))) {
+                    String key = Keys.fold(f.get(0));
+                    if (byCode.containsKey(key)) {
                         throw new IllegalArgumentException("duplicate course code " + f.get(0));
                     }
-                    byCode.put(f.get(0), row);
-                    prerequisitesOf.put(f.get(0), split(f.get(4)));
+                    byCode.put(key, row);
+                    prerequisitesOf.put(key, split(f.get(4)).stream().map(Keys::fold).toList());
                 } catch (RuntimeException e) {
                     reject(COURSES, row, e.getMessage());
                 }
@@ -273,7 +281,7 @@ final class DataFiles {
                 Csv.Row row = byCode.get(code);
                 List<String> f = row.fields();
                 try {
-                    Course course = manager.createCourse(code, f.get(1), Integer.parseInt(f.get(2)),
+                    Course course = manager.createCourse(f.get(0), f.get(1), Integer.parseInt(f.get(2)),
                             Integer.parseInt(f.get(3)));
                     List<Course> prerequisites = new ArrayList<>();
                     for (String prerequisite : prerequisitesOf.get(code)) {
@@ -312,6 +320,10 @@ final class DataFiles {
                     Classroom room = null;
                     if (!f.get(5).isEmpty() || !f.get(6).isEmpty()) {
                         room = findClassroom(f.get(5), f.get(6));
+                        if (quota > room.getCapacity()) {
+                            throw new IllegalArgumentException("quota (" + quota + ") exceeds the capacity of classroom "
+                                    + room.getRoomId() + " (" + room.getCapacity() + ")");
+                        }
                     }
                     List<TimeSlot> slots = new ArrayList<>();
                     for (String slot : split(f.get(7))) {
@@ -321,7 +333,7 @@ final class DataFiles {
                     Section section = manager.createSection(f.get(0), course, semester, instructor, quota);
                     section.setTimeSlots(slots);
                     section.setClassroom(room);
-                    sections.put(f.get(0), section);
+                    sections.put(Keys.fold(f.get(0)), section);
                 } catch (RuntimeException e) {
                     reject(SECTIONS, row, e.getMessage());
                 }
@@ -369,18 +381,38 @@ final class DataFiles {
                     if (student == null) {
                         throw new IllegalArgumentException("unknown student " + f.get(1));
                     }
-                    Section section = sections.get(f.get(2));
+                    Section section = sections.get(Keys.fold(f.get(2)));
                     if (section == null) {
                         throw new IllegalArgumentException("unknown section " + f.get(2));
                     }
                     Enrollment enrollment = new Enrollment(f.get(0), student, section,
                             LocalDateTime.parse(f.get(3)), EnrollmentStatus.valueOf(f.get(4)));
+                    if (enrollment.getStatus() == EnrollmentStatus.ACTIVE) {
+                        requireFreeSeat(student, section);
+                    }
                     enrollmentIds.add(f.get(0));
                     student.getCurrentEnrollments().add(enrollment);
                     store.getEnrollments().add(enrollment);
                 } catch (RuntimeException e) {
                     reject(ENROLLMENTS, row, e.getMessage());
                 }
+            }
+        }
+
+        // An ACTIVE row may neither repeat a student's enrollment nor go past the section's quota.
+        private void requireFreeSeat(Student student, Section section) {
+            int taken = 0;
+            for (Enrollment e : store.getEnrollments()) {
+                if (e.getStatus() == EnrollmentStatus.ACTIVE && e.getSection() == section) {
+                    if (e.getStudent() == student) {
+                        throw new IllegalArgumentException("student " + student.getStudentId()
+                                + " is already enrolled in " + section.getSectionId());
+                    }
+                    taken++;
+                }
+            }
+            if (taken >= section.getQuota()) {
+                throw new IllegalArgumentException("section " + section.getSectionId() + " is already full");
             }
         }
 
@@ -414,7 +446,7 @@ final class DataFiles {
 
         private Course findCourse(String code) {
             for (Course c : store.getCourses()) {
-                if (c.getCourseCode().equals(code)) {
+                if (Keys.same(c.getCourseCode(), code)) {
                     return c;
                 }
             }
@@ -423,7 +455,7 @@ final class DataFiles {
 
         private Classroom findClassroom(String roomId, String building) {
             for (Classroom c : store.getClassrooms()) {
-                if (c.getRoomId().equals(roomId) && c.getBuilding().equals(building)) {
+                if (Keys.same(c.getRoomId(), roomId) && Keys.same(c.getBuilding(), building)) {
                     return c;
                 }
             }

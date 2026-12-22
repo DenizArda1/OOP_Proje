@@ -8,6 +8,8 @@ import java.util.concurrent.locks.ReentrantLock;
 
 // AI: Gemini (Antigravity) — reviewed by Deniz Arda Şanal, 18.12.2026 — UML stub & boilerplate generated
 // AI: Claude Code (Sonnet 5.5, Opus 5.5) — reviewed by Berrak Başak, 19.12.2026 — validation, read-only time slots, section-lock setters, volatile fields, getOccupancy
+// AI: Claude Code (Sonnet 5.5) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: the constructor rejects a null or blank section id
+// AI: Claude Code (Sonnet 5.6) — reviewed by Berrak Başak, 22.12.2026 — Corrected after review: section id trimmed and compared ignoring case
 public class Section {
     private String sectionId;
     // volatile: changed by SectionManager, read without a lock by GUI screens
@@ -27,12 +29,15 @@ public class Section {
     }
 
     public Section(String sectionId, Course course, Semester semester, String instructorName, int quota) {
+        if (sectionId == null || sectionId.isBlank()) {
+            throw new IllegalArgumentException("section id must not be blank");
+        }
         requireNotNull(course, "course");
         requireNotNull(semester, "semester");
         if (quota < 0) {
             throw new IllegalArgumentException("quota must not be negative: " + quota);
         }
-        this.sectionId = sectionId;
+        this.sectionId = Keys.clean(sectionId);
         this.course = course;
         this.semester = semester;
         this.instructorName = instructorName;
@@ -47,7 +52,7 @@ public class Section {
     }
 
     public void setSectionId(String sectionId) {
-        this.sectionId = sectionId;
+        this.sectionId = Keys.clean(sectionId);
     }
 
     public Course getCourse() {
@@ -191,11 +196,11 @@ public class Section {
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof Section section)) return false;
-        return Objects.equals(sectionId, section.sectionId);
+        return Keys.same(sectionId, section.sectionId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sectionId);
+        return Objects.hashCode(Keys.fold(sectionId));
     }
 }
