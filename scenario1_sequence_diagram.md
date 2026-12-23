@@ -19,7 +19,7 @@ sequenceDiagram
     participant Stu as Student
     participant Store as DataStore (CopyOnWriteArrayList)
 
-    User->>UI: "Synchronized (Section Lock Active)" seçer ve "Run Simulation" tıklar
+    User->>UI: "Synchronized (Hierarchical Locking Enabled)" kutusunu işaretler ve "Run Simulation" tıklar
     UI->>UI: 5 Section (60, 20, 20, 30, 40) ve 200 Student oluşturur
     loop 200 Öğrenci İçin
         UI->>Thread: start()
@@ -48,17 +48,15 @@ sequenceDiagram
             EM->>Stu: getCurrentEnrollments().add(enrollment)
             EM->>Store: getEnrollments().add(enrollment)
             SecLock-->>EM: unlock() (finally bloğu)
-            deactivate SecLock
             RWLock-->>EM: unlock() (finally bloğu)
-            deactivate RWLock
             EM-->>Thread: Enrollment nesnesi döner
         else Kontenjan Dolu (enrolledCount >= quota)
             SecLock-->>EM: unlock() (finally bloğu)
-            deactivate SecLock
             RWLock-->>EM: unlock() (finally bloğu)
-            deactivate RWLock
             EM-->>Thread: throw QuotaExceededException
         end
+        deactivate SecLock
+        deactivate RWLock
         deactivate EM
     else Unsynchronized Mod (Tüm Kilitler Devre Dışı)
         Thread->>EM: enrollUnsynchronized(student, chosenSection)

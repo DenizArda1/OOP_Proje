@@ -1,11 +1,11 @@
 # BLM2012 Proje — Final UML Sınıf Diyagramı (Kod Tabanı ile %100 Uyumlu)
 
 > [!NOTE]
-> Bu diyagram projenin son kaynak koduyla (`edu.ytu.obs` altındaki tüm **50** üst seviye sınıf, arayüz, enum ve `record` tipi) birebir örtüşecek şekilde üretilmiştir. İlk tasarım referansı olan [uml_class_diagram.md](file:///Users/denizardasanal/OOP_Project/uml_class_diagram.md) (`UML v0`) korunmuştur ve değiştirilmemiştir.
+> Bu diyagram `edu.ytu.obs` altındaki 50 üst seviye sınıf, arayüz, enum ve `record` tipini gösterir. İlk tasarım diyagramı `uml_class_diagram.md` (UML v0) ayrı tutulmuştur.
 >
-> * **Bölüm 1:** Tüm katmanları tek şemada gösteren **Bütünleşik Final UML Sınıf Diyagramı** (`design_<grupNo>.pdf` veya geniş sayfa çıktısı için).
-> * **Bölüm 2:** `report_<grupNo>.pdf` içinde A4 sayfalarına okunaklı boyutta yerleştirebilmeniz için **3 Katmanlı Alt Diyagram** (*Model & Kurallar*, *Servis & Kalıcılık*, *JavaFX GUI*).
-> * **Bölüm 3:** `UML v0` ile `Final UML` arasındaki mimari farkların kontrol tablosu (`Design Notebook` yazımında kendi cümlelerinizle referans almanız için).
+> * **Bölüm 1:** Tüm katmanları tek şemada gösteren bütünleşik diyagram.
+> * **Bölüm 2:** Aynı yapının 3 katmanlı alt diyagramları (*Model & Kurallar*, *Servis & Kalıcılık*, *JavaFX GUI*).
+> * **Bölüm 3:** `UML v0` ile `Final UML` arasındaki mimari farklar.
 
 ---
 
@@ -39,8 +39,8 @@ classDiagram
     }
 
     class Student {
-        +int MIN_YEAR
-        +int MAX_YEAR
+        +int MIN_YEAR$
+        +int MAX_YEAR$
         -int year
         -Transcript transcript
         -List~Enrollment~ currentEnrollments
@@ -79,7 +79,7 @@ classDiagram
     }
 
     class Transcript {
-        -GpaCalculator GPA_CALCULATOR
+        -GpaCalculator GPA_CALCULATOR$
         -CopyOnWriteArrayList~TranscriptEntry~ entries
         +getEntries() List~TranscriptEntry~
         +setEntries(List~TranscriptEntry~ entries) void
@@ -126,7 +126,7 @@ classDiagram
     }
 
     class Course {
-        +int MAX_CREDITS
+        +int MAX_CREDITS$
         -String courseCode
         -String title
         -int credits
@@ -176,8 +176,8 @@ classDiagram
     }
 
     class TimeSlot {
-        +LocalTime EARLIEST_START
-        +LocalTime LATEST_END
+        +LocalTime EARLIEST_START$
+        +LocalTime LATEST_END$
         -DayOfWeek day
         -LocalTime startHour
         -LocalTime endHour
@@ -185,7 +185,7 @@ classDiagram
         +getStartHour() LocalTime
         +getEndHour() LocalTime
         +overlapsWith(TimeSlot other) boolean
-        +parse(String text) TimeSlot
+        +parse(String text) TimeSlot$
     }
 
     class DayOfWeek {
@@ -208,9 +208,9 @@ classDiagram
     }
 
     class Keys {
-        +clean(String value) String
-        +fold(String value) String
-        +same(String a, String b) boolean
+        +clean(String value) String$
+        +fold(String value) String$
+        +same(String a, String b) boolean$
     }
 
     %% ==================== RULE & EXCEPTION PACKAGES ====================
@@ -224,14 +224,14 @@ classDiagram
     }
 
     class CreditLimitRule {
-        +int DEFAULT_MAX_CREDITS
+        +int DEFAULT_MAX_CREDITS$
         -int maxCredits
         +getMaxCredits() int
         +validate(Student student, Section section) void
     }
 
     class YearRule {
-        +double UPPER_YEAR_MIN_GPA
+        +double UPPER_YEAR_MIN_GPA$
         +validate(Student student, Section section) void
     }
 
@@ -274,13 +274,13 @@ classDiagram
     }
 
     class FilePersistenceManager {
-        -FilePersistenceManager INSTANCE
-        +Path DEFAULT_DIR
-        +Duration AUTO_SAVE_INTERVAL
+        -FilePersistenceManager INSTANCE$
+        +Path DEFAULT_DIR$
+        +Duration AUTO_SAVE_INTERVAL$
         -ReadWriteLock rwLock
         -ReentrantLock saveLock
         -ScheduledExecutorService autoSave
-        +getInstance() FilePersistenceManager
+        +getInstance() FilePersistenceManager$
         +getRwLock() ReadWriteLock
         +saveAll(DataStore store) void
         +loadAll(DataStore store) LoadResult
@@ -297,8 +297,8 @@ classDiagram
     }
 
     class DataFiles {
-        ~render(DataStore store) Map~String,String~
-        ~load(DataStore store, Map~String,String~ files) List~DataFiles_Rejected~
+        ~render(DataStore store) Map~String,String~$
+        ~load(DataStore store, Map~String,String~ files) List~DataFiles_Rejected~$
     }
 
     class DataFiles_Rejected {
@@ -310,8 +310,8 @@ classDiagram
     }
 
     class Csv {
-        ~line(List~String~ fields) String
-        ~parse(String content) List~Csv_Row~
+        ~line(List~String~ fields) String$
+        ~parse(String content) List~Csv_Row~$
     }
 
     class Csv_Row {
@@ -322,15 +322,15 @@ classDiagram
     }
 
     class InitialData {
-        ~fill(DataStore store, LocalDate today) void
-        ~addAdmin(DataStore store) void
+        ~fill(DataStore store, LocalDate today) void$
+        ~addAdmin(DataStore store) void$
     }
 
     %% ==================== SERVICE PACKAGE ====================
     class SectionManager {
         -DataStore dataStore
         -TimetableConflictChecker conflictChecker
-        -ReentrantLock MANAGER_LOCK
+        -ReentrantLock MANAGER_LOCK$
         +createSection(String id, Course c, Semester sem, String instr, int quota) Section
         +createCourse(String code, String title, int credits, int year) Course
         +createSemester(String name) Semester
@@ -373,12 +373,12 @@ classDiagram
     }
 
     class PasswordHasher {
-        +hash(String password) String
-        +matches(String password, String stored) boolean
+        +hash(String password) String$
+        +matches(String password, String stored) boolean$
     }
 
     class ReportGenerator {
-        +long DEFAULT_DELAY_MILLIS
+        +long DEFAULT_DELAY_MILLIS$
         -DataStore dataStore
         -TimetableConflictChecker conflictChecker
         -ExecutorService worker
@@ -440,7 +440,7 @@ classDiagram
 
     %% ==================== GUI & LAUNCHER PACKAGES ====================
     class Launcher {
-        +main(String args) void
+        +main(String[] args) void$
     }
 
     class ObsApp {
@@ -450,7 +450,7 @@ classDiagram
         -EnrollmentManager enrollmentManager
         -ReportGenerator reportGenerator
         +start(Stage stage) void
-        +main(String args) void
+        +main(String[] args) void$
     }
 
     class LoginView {
@@ -477,7 +477,7 @@ classDiagram
         -DataStore dataStore
         -EnrollmentManager enrollmentManager
         +refreshView() void
-        ~matchesSectionFilter(Section sec, Semester sem, String code, String instr, String day) boolean
+        ~matchesSectionFilter(Section sec, Semester sem, String code, String instr, String day) boolean$
     }
 
     class MyTimetableView {
@@ -485,14 +485,14 @@ classDiagram
         -DataStore dataStore
         -TimetableConflictChecker conflictChecker
         +refreshTimetable() void
-        ~filterActiveSectionsBySemester(Student s, Semester sem) List~Section~
-        ~hasCellConflict(List~Section~ sections, TimeSlot window) boolean
+        ~filterActiveSectionsBySemester(Student s, Semester sem) List~Section~$
+        ~hasCellConflict(List~Section~ sections, TimeSlot window) boolean$
     }
 
     class SimulationView {
-        ~int TOTAL_STUDENTS
+        ~int TOTAL_STUDENTS$
         +SimulationView()
-        ~runSimulationBatch(boolean sync, BiConsumer onStep) SimulationResult
+        ~runSimulationBatch(boolean sync, BiConsumer onStep) SimulationResult$
     }
 
     %% ==================== RELATIONSHIPS ====================
@@ -506,6 +506,7 @@ classDiagram
     TranscriptEntry --> LetterGrade
 
     Student "1" --> "*" Enrollment : currentEnrollments
+    Enrollment --> Student
     Enrollment --> Section
     Enrollment --> EnrollmentStatus
 
@@ -542,7 +543,7 @@ classDiagram
     DataStore o-- "*" Staff
     DataStore o-- "*" Enrollment
 
-    FilePersistenceManager --> DataStore : reads/writes
+    FilePersistenceManager ..> DataStore : reads/writes
     FilePersistenceManager ..> LoadResult : returns
     FilePersistenceManager ..> DataFiles : uses
     FilePersistenceManager ..> InitialData : seeds
@@ -609,9 +610,6 @@ classDiagram
 
 ## 2. Rapor (`report_<grupNo>.pdf`) İçin Okunaklı Modüler Alt Diyagramlar
 
-> [!TIP]
-> 50 sınıflık tek bir görsel A4 sayfasında küçük kalırsa, raporunuzda mimariyi aşağıdaki 3 alt diyagram halinde arka arkaya koyabilirsiniz. Üçü birleştiğinde kod tabanının tamamını eksiksiz kapsar.
-
 ### 2A. Domain Model, Kayıt Kuralları ve Özel İstisnalar (`model`, `rule`, `exception`)
 
 ```mermaid
@@ -637,8 +635,8 @@ classDiagram
     }
 
     class Student {
-        +int MIN_YEAR
-        +int MAX_YEAR
+        +int MIN_YEAR$
+        +int MAX_YEAR$
         -int year
         -Transcript transcript
         -List~Enrollment~ currentEnrollments
@@ -654,7 +652,7 @@ classDiagram
     }
 
     class Transcript {
-        -GpaCalculator GPA_CALCULATOR
+        -GpaCalculator GPA_CALCULATOR$
         -CopyOnWriteArrayList~TranscriptEntry~ entries
         +getEntries() List~TranscriptEntry~
         +addCourseGrade(Course c, LetterGrade g) void
@@ -718,7 +716,7 @@ classDiagram
     }
 
     class Course {
-        +int MAX_CREDITS
+        +int MAX_CREDITS$
         -String courseCode
         -String title
         -int credits
@@ -763,13 +761,13 @@ classDiagram
     }
 
     class TimeSlot {
-        +LocalTime EARLIEST_START
-        +LocalTime LATEST_END
+        +LocalTime EARLIEST_START$
+        +LocalTime LATEST_END$
         -DayOfWeek day
         -LocalTime startHour
         -LocalTime endHour
         +overlapsWith(TimeSlot other) boolean
-        +parse(String text) TimeSlot
+        +parse(String text) TimeSlot$
     }
 
     class DayOfWeek {
@@ -791,9 +789,9 @@ classDiagram
     }
 
     class Keys {
-        +clean(String value) String
-        +fold(String value) String
-        +same(String a, String b) boolean
+        +clean(String value) String$
+        +fold(String value) String$
+        +same(String a, String b) boolean$
     }
 
     class EnrollmentRule {
@@ -806,13 +804,13 @@ classDiagram
     }
 
     class CreditLimitRule {
-        +int DEFAULT_MAX_CREDITS
+        +int DEFAULT_MAX_CREDITS$
         -int maxCredits
         +validate(Student student, Section section) void
     }
 
     class YearRule {
-        +double UPPER_YEAR_MIN_GPA
+        +double UPPER_YEAR_MIN_GPA$
         +validate(Student student, Section section) void
     }
 
@@ -843,6 +841,7 @@ classDiagram
     TranscriptEntry --> Course
     TranscriptEntry --> LetterGrade
     Student "1" --> "*" Enrollment
+    Enrollment --> Student
     Enrollment --> Section
     Enrollment --> EnrollmentStatus
     Course --> "*" Course : prerequisites
@@ -894,13 +893,13 @@ classDiagram
     }
 
     class FilePersistenceManager {
-        -FilePersistenceManager INSTANCE
-        +Path DEFAULT_DIR
-        +Duration AUTO_SAVE_INTERVAL
+        -FilePersistenceManager INSTANCE$
+        +Path DEFAULT_DIR$
+        +Duration AUTO_SAVE_INTERVAL$
         -ReadWriteLock rwLock
         -ReentrantLock saveLock
         -ScheduledExecutorService autoSave
-        +getInstance() FilePersistenceManager
+        +getInstance() FilePersistenceManager$
         +getRwLock() ReadWriteLock
         +saveAll(DataStore store) void
         +loadAll(DataStore store) LoadResult
@@ -917,8 +916,8 @@ classDiagram
     }
 
     class DataFiles {
-        ~render(DataStore store) Map~String,String~
-        ~load(DataStore store, Map~String,String~ files) List~DataFiles_Rejected~
+        ~render(DataStore store) Map~String,String~$
+        ~load(DataStore store, Map~String,String~ files) List~DataFiles_Rejected~$
     }
 
     class DataFiles_Rejected {
@@ -930,8 +929,8 @@ classDiagram
     }
 
     class Csv {
-        ~line(List~String~ fields) String
-        ~parse(String content) List~Csv_Row~
+        ~line(List~String~ fields) String$
+        ~parse(String content) List~Csv_Row~$
     }
 
     class Csv_Row {
@@ -942,8 +941,8 @@ classDiagram
     }
 
     class InitialData {
-        ~fill(DataStore store, LocalDate today) void
-        ~addAdmin(DataStore store) void
+        ~fill(DataStore store, LocalDate today) void$
+        ~addAdmin(DataStore store) void$
     }
 
     class EnrollmentManager {
@@ -970,7 +969,7 @@ classDiagram
     class SectionManager {
         -DataStore dataStore
         -TimetableConflictChecker conflictChecker
-        -ReentrantLock MANAGER_LOCK
+        -ReentrantLock MANAGER_LOCK$
         +createSection(String id, Course c, Semester sem, String instr, int quota) Section
         +createCourse(String code, String title, int credits, int year) Course
         +createSemester(String name) Semester
@@ -992,12 +991,12 @@ classDiagram
     }
 
     class PasswordHasher {
-        +hash(String password) String
-        +matches(String password, String stored) boolean
+        +hash(String password) String$
+        +matches(String password, String stored) boolean$
     }
 
     class ReportGenerator {
-        +long DEFAULT_DELAY_MILLIS
+        +long DEFAULT_DELAY_MILLIS$
         -DataStore dataStore
         -TimetableConflictChecker conflictChecker
         -ExecutorService worker
@@ -1057,7 +1056,7 @@ classDiagram
         -String sectionIdB
     }
 
-    FilePersistenceManager --> DataStore : reads/writes
+    FilePersistenceManager ..> DataStore : reads/writes
     FilePersistenceManager ..> LoadResult : returns
     FilePersistenceManager ..> DataFiles : delegates CSV
     FilePersistenceManager ..> InitialData : seeds default data
@@ -1093,7 +1092,7 @@ classDiagram
     direction TB
 
     class Launcher {
-        +main(String args) void
+        +main(String[] args) void$
     }
 
     class Application {
@@ -1108,7 +1107,7 @@ classDiagram
         -ReportGenerator reportGenerator
         -Scene scene
         +start(Stage stage) void
-        +main(String args) void
+        +main(String[] args) void$
     }
 
     class LoginView {
@@ -1137,7 +1136,7 @@ classDiagram
         -DataStore dataStore
         -EnrollmentManager enrollmentManager
         +refreshView() void
-        ~matchesSectionFilter(Section sec, Semester sem, String code, String instr, String day) boolean
+        ~matchesSectionFilter(Section sec, Semester sem, String code, String instr, String day) boolean$
     }
 
     class MyTimetableView {
@@ -1145,15 +1144,15 @@ classDiagram
         -DataStore dataStore
         -TimetableConflictChecker conflictChecker
         +refreshTimetable() void
-        ~filterActiveSectionsBySemester(Student s, Semester sem) List~Section~
-        ~hasCellConflict(List~Section~ sections, TimeSlot window) boolean
+        ~filterActiveSectionsBySemester(Student s, Semester sem) List~Section~$
+        ~hasCellConflict(List~Section~ sections, TimeSlot window) boolean$
     }
 
     class SimulationView {
-        ~int TOTAL_STUDENTS
-        ~int SECTION_QUOTAS
+        ~int TOTAL_STUDENTS$
+        ~int[] SECTION_QUOTAS$
         +SimulationView()
-        ~runSimulationBatch(boolean sync, BiConsumer onStep) SimulationResult
+        ~runSimulationBatch(boolean sync, BiConsumer onStep) SimulationResult$
     }
 
     Launcher ..> ObsApp : launches fat JAR
